@@ -41,6 +41,14 @@ function bl_content_insert_apply(string $content, $items): string
 {
     if (is_array($items) && $items !== [] && !array_is_list($items)) $items = [$items];
     if (!is_array($items) || $items === []) throw new InvalidArgumentException('bl_content_insert needs an item {"after"|"at": snippet, "html": html} or a list of them.');
+    $anchors = [];
+    foreach ($items as $n => $item) {
+        if (!is_array($item)) continue;
+        $anchor = isset($item['after']) ? 'after:' . (string) $item['after'] : (isset($item['at']) ? 'at:' . (string) $item['at'] : '');
+        // Two items at one anchor would land in reverse order and a retry could not recognise them: send one item instead.
+        if ($anchor !== '' && isset($anchors[$anchor])) throw new InvalidArgumentException('Items ' . ($anchors[$anchor] + 1) . ' and ' . ((int) $n + 1) . ' use the same snippet; put both pieces of HTML in one item.');
+        $anchors[$anchor] = (int) $n;
+    }
     foreach ($items as $n => $item) {
         $label = 'Item ' . ((int) $n + 1) . ': ';
         if (!is_array($item)) throw new InvalidArgumentException($label . 'not an object.');
@@ -157,21 +165,46 @@ function bl_content_insert_languages(): array
 }
 
 /**
- * Runs one read-modify-write of a story under the per-post lock (bl_lock_acquire, the options-row lock the content
- * editor uses), so two connector requests editing the same story cannot both read the old value and each write their
- * own copy. Both fields take the same lock and read the stored value fresh inside it. Limit: a save that does not go
- * through these fields (the editor, a whole-body REST write) does not take this lock, which is WordPress's usual
- * last-save-wins between editors; these fields exist so whole-body writes are no longer needed for small edits.
+ * The per-story lock (bl_lock_acquire, the options-row lock the content editor uses) for a request that sends either
+ * field. It is taken in rest_pre_insert, before core's own wp_update_post() reads the post, and held until the request's
+ * callbacks are done, so two connector requests on one story run one after the other: neither can write back a body or
+ * table it read before the other's change. Inside, the body and meta are read fresh. Limit: a save that sends neither
+ * field (the editor, a whole-body REST write) does not take this lock, WordPress's usual last-save-wins between editors;
+ * these fields exist so whole-body writes are no longer needed for small edits.
  */
+function bl_content_insert_hold(int $postId = 0): bool
+{
+    static $held = [];
+    if ($postId === 0) {
+        foreach ($held as $id => $token) bl_lock_release('story_' . $id, $token);
+        $held = [];
+        return true;
+    }
+    if (isset($held[$postId])) return true;
+    $token = bl_lock_acquire('story_' . $postId);
+    if ($token === '') return false;
+    $held[$postId] = $token;
+    return true;
+}
+add_filter('rest_request_after_callbacks', static function ($response) { bl_content_insert_hold(0); return $response; });
+add_action('shutdown', static fn() => bl_content_insert_hold(0));
+
+/** Runs one read-modify-write of a story under its lock (already held when the request went through rest_pre_insert). */
 function bl_content_insert_locked(int $postId, callable $edit)
 {
-    $token = bl_lock_acquire('story_' . $postId);
-    if ($token === '') return new WP_Error('bl_content_busy', 'Another edit of this story is in progress; try again.', ['status' => 409]);
-    try {
-        return $edit();
-    } finally {
-        bl_lock_release('story_' . $postId, $token);
-    }
+    if (!bl_content_insert_hold($postId)) return new WP_Error('bl_content_busy', 'Another edit of this story is in progress; try again.', ['status' => 409]);
+    return $edit();
+}
+
+/** Insert items with their HTML passed through the save filters that apply to this user (KSES), as it will be stored. */
+function bl_content_insert_normalize($items)
+{
+    $one = is_array($items) && $items !== [] && !array_is_list($items);
+    $list = $one ? [$items] : $items;
+    if (!is_array($list)) return $items;
+    foreach ($list as &$item) if (is_array($item) && is_string($item['html'] ?? null)) $item['html'] = wp_unslash(apply_filters('content_save_pre', wp_slash($item['html'])));
+    unset($item);
+    return $one ? $list[0] : $list;
 }
 
 /** Whether a news story's page is drawn from its body; an imported story still drawn from its old sections is not. */
@@ -192,7 +225,7 @@ add_action('rest_api_init', static function (): void {
                 if (!bl_content_insert_body_owned($post->ID)) return new WP_Error('bl_content_insert_unmanaged', 'This story is still drawn from its imported sections, not its body; save the whole body once before inserting into it.', ['status' => 400]);
                 $stored = (string) get_post_field('post_content', $post->ID, 'raw');
                 try {
-                    $content = bl_content_insert_apply($stored, $value);
+                    $content = bl_content_insert_apply($stored, bl_content_insert_normalize($value));
                 } catch (InvalidArgumentException $error) {
                     return new WP_Error('bl_content_insert', $error->getMessage(), ['status' => 400]);
                 }
@@ -251,8 +284,13 @@ function bl_content_insert_pre_insert($prepared, WP_REST_Request $request)
         if ($request['content'] !== null) return new WP_Error('bl_content_insert', 'Send either "content" or "bl_content_insert", not both.', ['status' => 400]);
         $id = (int) ($prepared->ID ?? 0);
         if ($id > 0 && !bl_content_insert_body_owned($id)) return new WP_Error('bl_content_insert_unmanaged', 'This story is still drawn from its imported sections, not its body; save the whole body once before inserting into it.', ['status' => 400]);
+        if ($id > 0) {
+            if (!bl_content_insert_hold($id)) return new WP_Error('bl_content_busy', 'Another edit of this story is in progress; try again.', ['status' => 409]);
+            // Core's own update runs next and reads the post: drop any copy loaded before the lock was held.
+            clean_post_cache($id);
+        }
         try {
-            bl_content_insert_apply($id > 0 ? (string) get_post_field('post_content', $id, 'raw') : '', $insert);
+            bl_content_insert_apply($id > 0 ? (string) get_post_field('post_content', $id, 'raw') : '', bl_content_insert_normalize($insert));
         } catch (InvalidArgumentException $error) {
             return new WP_Error('bl_content_insert', $error->getMessage(), ['status' => 400]);
         }
@@ -261,6 +299,8 @@ function bl_content_insert_pre_insert($prepared, WP_REST_Request $request)
     if ($patch !== null) {
         $meta = $request['meta'];
         if (is_array($meta) && array_key_exists(BL_I18N_NEWS_META, $meta)) return new WP_Error('bl_i18n_patch', 'Send either meta._bl_i18n or "bl_i18n_patch", not both.', ['status' => 400]);
+        $id = (int) ($prepared->ID ?? 0);
+        if ($id > 0 && !bl_content_insert_hold($id)) return new WP_Error('bl_content_busy', 'Another edit of this story is in progress; try again.', ['status' => 409]);
         try {
             bl_i18n_patch_apply([], $patch, bl_content_insert_languages());
         } catch (InvalidArgumentException $error) {

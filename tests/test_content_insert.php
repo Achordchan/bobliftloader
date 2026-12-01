@@ -37,6 +37,10 @@ $twice = bl_content_insert_apply($twice, ['after' => 'publish a price list', 'ht
 $check(substr_count($twice, $cta) === 2, 'after: an identical paragraph elsewhere blocked the insertion');
 $check(bl_content_insert_apply($twice, ['after' => 'publish a price list', 'html' => $cta]) === $twice, 'after: a repeat after the block comment inserted again');
 
+// Two items at one snippet are refused: they would land in reverse order and a retry could not recognise them.
+$check(str_contains($refused(fn() => bl_content_insert_apply($body, [['after' => 'End.', 'html' => $para], ['after' => 'End.', 'html' => $cta]])), 'same snippet'), 'two after items at one snippet accepted');
+$check(str_contains($refused(fn() => bl_content_insert_apply($body, [['at' => 'End.', 'html' => ' A.'], ['at' => 'End.', 'html' => ' B.']])), 'same snippet'), 'two at items at one snippet accepted');
+
 // A list of items applies in order.
 $both = bl_content_insert_apply($body, [['at' => 'Buyers use several names.', 'html' => $link], ['after' => 'End.', 'html' => $para]]);
 $check(str_contains($both, $link) && str_ends_with($both, $para), 'a list of items was not applied in order');
