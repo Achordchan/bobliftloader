@@ -37,13 +37,16 @@ $twice = bl_content_insert_apply($twice, ['after' => 'publish a price list', 'ht
 $check(substr_count($twice, $cta) === 2, 'after: an identical paragraph elsewhere blocked the insertion');
 $check(bl_content_insert_apply($twice, ['after' => 'publish a price list', 'html' => $cta]) === $twice, 'after: a repeat after the block comment inserted again');
 
-// Two items at one snippet are refused: they would land in reverse order and a retry could not recognise them.
-$check(str_contains($refused(fn() => bl_content_insert_apply($body, [['after' => 'End.', 'html' => $para], ['after' => 'End.', 'html' => $cta]])), 'same snippet'), 'two after items at one snippet accepted');
-$check(str_contains($refused(fn() => bl_content_insert_apply($body, [['at' => 'End.', 'html' => ' A.'], ['at' => 'End.', 'html' => ' B.']])), 'same snippet'), 'two at items at one snippet accepted');
+// One item per request: a list of one is accepted, a list of two is refused.
+$check(bl_content_insert_apply($body, [['after' => 'End.', 'html' => $para]]) === bl_content_insert_apply($body, ['after' => 'End.', 'html' => $para]), 'a list of one item differs from the item');
+$check(str_contains($refused(fn() => bl_content_insert_apply($body, [['after' => 'End.', 'html' => $para], ['after' => 'Sizes', 'html' => $cta]])), 'one item per request'), 'two items in one request accepted');
 
-// A list of items applies in order.
-$both = bl_content_insert_apply($body, [['at' => 'Buyers use several names.', 'html' => $link], ['after' => 'End.', 'html' => $para]]);
-$check(str_contains($both, $link) && str_ends_with($both, $para), 'a list of items was not applied in order');
+// A ">" inside a quoted attribute does not end the tag: a snippet in the attribute is refused, the text after it is fine.
+$attr = '<p title="Capacity > 500 kg">Text here.</p>';
+$check($refused(fn() => bl_content_insert_apply($attr, ['at' => '500 kg', 'html' => ' X.'])) !== '', 'a snippet inside a quoted attribute accepted');
+$check(bl_content_insert_apply($attr, ['at' => 'Text here.', 'html' => ' X.']) === '<p title="Capacity > 500 kg">Text here. X.</p>', 'text after an attribute holding ">" was not accepted');
+$check(str_ends_with(bl_content_insert_apply($attr, ['after' => 'Text here.', 'html' => '<p>Y.</p>']), "</p>\n<p>Y.</p>"), 'after: attribute holding ">" broke element matching');
+$check($refused(fn() => bl_content_insert_apply('<!-- note > x --><p>A.</p>', ['at' => 'x', 'html' => ' X.'])) !== '', 'a snippet inside a comment accepted');
 
 // Refusals: missing or repeated snippet, a snippet ending inside a tag, a snippet outside any paragraph, bad items.
 $check(str_contains($refused(fn() => bl_content_insert_apply($body, ['after' => 'not there', 'html' => $para])), 'occurs 0 times'), 'missing snippet accepted');
@@ -53,8 +56,6 @@ $check($refused(fn() => bl_content_insert_apply('Loose text only.', ['after' => 
 $check($refused(fn() => bl_content_insert_apply($body, ['after' => 'End.', 'at' => 'End.', 'html' => $para])) !== '', 'after and at together accepted');
 $check($refused(fn() => bl_content_insert_apply($body, ['after' => 'End.'])) !== '', 'missing html accepted');
 $check($refused(fn() => bl_content_insert_apply($body, [])) !== '', 'empty request accepted');
-// A failing item refuses the whole list, so nothing is half-applied.
-$check($refused(fn() => bl_content_insert_apply($body, [['at' => 'Buyers use several names.', 'html' => $link], ['after' => 'nope', 'html' => $para]])) !== '', 'a list with a bad item was accepted');
 
 // bl_i18n_patch: unset then set, other languages and entries untouched, keys matched after cleaning.
 $saved = ['es' => ['Old sentence <t0>link</t0>.' => 'Frase vieja <t0>enlace</t0>.', 'Keep me' => 'Consérvame']];

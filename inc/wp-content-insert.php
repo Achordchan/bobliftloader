@@ -7,14 +7,14 @@ defined('ABSPATH') || exit;
  * reading the full body and the full _bl_i18n table through the connector and writing both back (tens of KB each, easy
  * to get wrong). Two write-only REST fields on bl_news (and bl_application for the body) do the same in a few lines:
  *
- * bl_content_insert: one item or a list of items, applied in order to the stored body (raw HTML).
+ * bl_content_insert: one item per request, applied to the stored body (raw HTML).
  *   {"after": snippet, "html": "<p>…</p>"}  adds the HTML after the element that holds the snippet: its paragraph or
  *       heading, or the whole outermost list, table, blockquote, figure or details element when the snippet sits inside
  *       one, and after a block's closing comment when one follows.
  *   {"at": snippet, "html": " Our <a href=…>guide</a> …"}  adds the HTML right after the snippet, inside its paragraph
  *       (an extra sentence at the end of a paragraph). The snippet must not end inside a tag.
  *   The snippet is matched against the raw body (straight quotes, &amp; as stored) and must occur exactly once. An item
- *   whose HTML is already in place is skipped, so the same request can be sent twice. If any item cannot be placed the
+ *   whose HTML is already in place is skipped, so the same request can be sent twice. If the item cannot be placed the
  *   whole request is refused before anything is saved. A request that also sends "content" is refused.
  *
  * bl_i18n_patch: {"es": {"set": {English: translation, …}, "unset": [English, …]}} merges into _bl_i18n instead of
@@ -40,15 +40,10 @@ const BL_CONTENT_INSERT_BLOCKS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre'
 function bl_content_insert_apply(string $content, $items): string
 {
     if (is_array($items) && $items !== [] && !array_is_list($items)) $items = [$items];
-    if (!is_array($items) || $items === []) throw new InvalidArgumentException('bl_content_insert needs an item {"after"|"at": snippet, "html": html} or a list of them.');
-    $anchors = [];
-    foreach ($items as $n => $item) {
-        if (!is_array($item)) continue;
-        $anchor = isset($item['after']) ? 'after:' . (string) $item['after'] : (isset($item['at']) ? 'at:' . (string) $item['at'] : '');
-        // Two items at one anchor would land in reverse order and a retry could not recognise them: send one item instead.
-        if ($anchor !== '' && isset($anchors[$anchor])) throw new InvalidArgumentException('Items ' . ($anchors[$anchor] + 1) . ' and ' . ((int) $n + 1) . ' use the same snippet; put both pieces of HTML in one item.');
-        $anchors[$anchor] = (int) $n;
-    }
+    if (!is_array($items) || $items === []) throw new InvalidArgumentException('bl_content_insert needs an item {"after"|"at": snippet, "html": html}.');
+    // One item per request: two insertions can resolve to the same place and land in reverse order, and a retry could
+    // then not recognise them. Several links go in as several requests (each a few hundred bytes).
+    if (count($items) !== 1) throw new InvalidArgumentException('bl_content_insert takes one item per request; send the others as separate requests.');
     foreach ($items as $n => $item) {
         $label = 'Item ' . ((int) $n + 1) . ': ';
         if (!is_array($item)) throw new InvalidArgumentException($label . 'not an object.');
@@ -78,14 +73,18 @@ function bl_content_insert_apply(string $content, $items): string
     return $content;
 }
 
-/** Whether a byte offset falls inside a tag or comment (between "<" and its ">"). */
+/** A tag or comment, with quoted attribute values (which may hold ">") kept inside the tag. */
+const BL_CONTENT_INSERT_TAG = '~<!--.*?-->|<(/?)([a-zA-Z][a-zA-Z0-9]*)\\b(?:[^"\'>]|"[^"]*"|\'[^\']*\')*?(/?)>~s';
+
+/** Whether a byte offset falls inside a tag or comment (after its "<" and before its closing ">"). */
 function bl_content_insert_inside_tag(string $content, int $offset): bool
 {
-    $before = substr($content, 0, $offset);
-    $open = strrpos($before, '<');
-    if ($open === false) return false;
-    $closed = strrpos($before, '>');
-    return $closed === false || $closed < $open;
+    preg_match_all(BL_CONTENT_INSERT_TAG, $content, $tags, PREG_OFFSET_CAPTURE);
+    foreach ($tags[0] as [$text, $start]) {
+        if ($start >= $offset) return false;
+        if ($offset < $start + strlen($text)) return true;
+    }
+    return false;
 }
 
 /**
@@ -95,7 +94,7 @@ function bl_content_insert_inside_tag(string $content, int $offset): bool
 function bl_content_insert_element_end(string $content, int $offset): ?int
 {
     $tracked = array_merge(BL_CONTENT_INSERT_CONTAINERS, BL_CONTENT_INSERT_BLOCKS);
-    preg_match_all('~<!--.*?-->|<(/?)([a-zA-Z][a-zA-Z0-9]*)\b[^>]*?(/?)>~s', $content, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+    preg_match_all(BL_CONTENT_INSERT_TAG, $content, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
     $stack = [];
     $target = null;
     foreach ($tags as $tag) {
@@ -241,7 +240,7 @@ add_action('rest_api_init', static function (): void {
             return true;
         },
         'schema' => [
-            'description' => '只写：{"after": 原文片段, "html": "<p>…</p>"} 在片段所在段落/标题（或最外层列表、表格、figure）之后加一段；{"at": 原文片段, "html": " 一句话…"} 紧接片段插入（段末加一句）。片段按原始 HTML 匹配，全文只能出现一次。可发一项或列表；已插入的会跳过。',
+            'description' => '只写：{"after": 原文片段, "html": "<p>…</p>"} 在片段所在段落/标题（或最外层列表、表格、figure）之后加一段；{"at": 原文片段, "html": " 一句话…"} 紧接片段插入（段末加一句）。片段按原始 HTML 匹配，全文只能出现一次。每次只发一项；已插入的会跳过。',
             'type' => ['object', 'array'],
             'context' => ['edit'],
         ],
@@ -300,7 +299,11 @@ function bl_content_insert_pre_insert($prepared, WP_REST_Request $request)
         $meta = $request['meta'];
         if (is_array($meta) && array_key_exists(BL_I18N_NEWS_META, $meta)) return new WP_Error('bl_i18n_patch', 'Send either meta._bl_i18n or "bl_i18n_patch", not both.', ['status' => 400]);
         $id = (int) ($prepared->ID ?? 0);
-        if ($id > 0 && !bl_content_insert_hold($id)) return new WP_Error('bl_content_busy', 'Another edit of this story is in progress; try again.', ['status' => 409]);
+        if ($id > 0) {
+            if (!bl_content_insert_hold($id)) return new WP_Error('bl_content_busy', 'Another edit of this story is in progress; try again.', ['status' => 409]);
+            // Core's own update runs next and merges with the post it reads: drop any copy cached before the lock was held.
+            clean_post_cache($id);
+        }
         try {
             bl_i18n_patch_apply([], $patch, bl_content_insert_languages());
         } catch (InvalidArgumentException $error) {
