@@ -60,10 +60,11 @@ function bl_content_insert_apply(string $content, $items): string
             $content = substr($content, 0, $end) . $html . substr($content, $end);
             continue;
         }
-        if (str_contains($content, trim($html))) continue;
         $close = bl_content_insert_element_end($content, $start);
         if ($close === null) throw new InvalidArgumentException($label . 'the snippet is not inside a paragraph, heading, list, table, blockquote or figure.');
         if (preg_match('/\G\s*<!--\s*\/wp:[^>]*-->/', $content, $comment, 0, $close)) $close += strlen($comment[0]);
+        // Already done only when this exact HTML follows this element; the same paragraph elsewhere in the story does not count.
+        if (preg_match('/\G\s*/', $content, $space, 0, $close) && substr($content, $close + strlen($space[0]), strlen(trim($html))) === trim($html)) continue;
         $content = substr($content, 0, $close) . "\n" . trim($html) . substr($content, $close);
     }
     return $content;
@@ -155,19 +156,54 @@ function bl_content_insert_languages(): array
     return array_values(array_filter(array_keys(BL_I18N_LANGUAGES), static fn($code) => $code !== 'en'));
 }
 
+/**
+ * Runs one read-modify-write of a story under the per-post lock (bl_lock_acquire, the options-row lock the content
+ * editor uses), so two connector requests editing the same story cannot both read the old value and each write their
+ * own copy. Both fields take the same lock and read the stored value fresh inside it. Limit: a save that does not go
+ * through these fields (the editor, a whole-body REST write) does not take this lock, which is WordPress's usual
+ * last-save-wins between editors; these fields exist so whole-body writes are no longer needed for small edits.
+ */
+function bl_content_insert_locked(int $postId, callable $edit)
+{
+    $token = bl_lock_acquire('story_' . $postId);
+    if ($token === '') return new WP_Error('bl_content_busy', 'Another edit of this story is in progress; try again.', ['status' => 409]);
+    try {
+        return $edit();
+    } finally {
+        bl_lock_release('story_' . $postId, $token);
+    }
+}
+
+/** Whether a news story's page is drawn from its body; an imported story still drawn from its old sections is not. */
+function bl_content_insert_body_owned(int $postId): bool
+{
+    $post = get_post($postId);
+    if (!$post instanceof WP_Post || $post->post_type !== 'bl_news') return true;
+    $record = get_post_meta($postId, '_bl_record', true);
+    return bl_news_body_managed($post, is_array($record) ? $record : []);
+}
+
 add_action('rest_api_init', static function (): void {
     register_rest_field(BL_CONTENT_INSERT_TYPES, 'bl_content_insert', [
         'get_callback' => null,
         'update_callback' => static function ($value, WP_Post $post) {
-            $stored = (string) get_post_field('post_content', $post->ID, 'raw');
-            try {
-                $content = bl_content_insert_apply($stored, $value);
-            } catch (InvalidArgumentException $error) {
-                return new WP_Error('bl_content_insert', $error->getMessage(), ['status' => 400]);
-            }
-            if ($content === $stored) return true;
-            $saved = wp_update_post(['ID' => $post->ID, 'post_content' => wp_slash($content)], true);
-            if (is_wp_error($saved)) return $saved;
+            $result = bl_content_insert_locked($post->ID, static function () use ($value, $post) {
+                clean_post_cache($post->ID);
+                if (!bl_content_insert_body_owned($post->ID)) return new WP_Error('bl_content_insert_unmanaged', 'This story is still drawn from its imported sections, not its body; save the whole body once before inserting into it.', ['status' => 400]);
+                $stored = (string) get_post_field('post_content', $post->ID, 'raw');
+                try {
+                    $content = bl_content_insert_apply($stored, $value);
+                } catch (InvalidArgumentException $error) {
+                    return new WP_Error('bl_content_insert', $error->getMessage(), ['status' => 400]);
+                }
+                if ($content === $stored) return true;
+                // The marker keeps the story's body authoritative (inc/wp-news-body.php); it is already set, since only such stories get here.
+                $update = ['ID' => $post->ID, 'post_content' => wp_slash($content)];
+                if ($post->post_type === 'bl_news') $update['post_content_filtered'] = 'bl-body-managed';
+                $saved = wp_update_post($update, true);
+                return is_wp_error($saved) ? $saved : true;
+            });
+            if (is_wp_error($result)) return $result;
             $post->post_content = (string) get_post_field('post_content', $post->ID, 'raw');
             return true;
         },
@@ -180,13 +216,23 @@ add_action('rest_api_init', static function (): void {
     register_rest_field('bl_news', 'bl_i18n_patch', [
         'get_callback' => null,
         'update_callback' => static function ($value, WP_Post $post) {
-            try {
-                $merged = bl_i18n_patch_apply(get_post_meta($post->ID, BL_I18N_NEWS_META, true), $value, bl_content_insert_languages());
-            } catch (InvalidArgumentException $error) {
-                return new WP_Error('bl_i18n_patch', $error->getMessage(), ['status' => 400]);
-            }
-            update_post_meta($post->ID, BL_I18N_NEWS_META, $merged);
-            return true;
+            return bl_content_insert_locked($post->ID, static function () use ($value, $post) {
+                wp_cache_delete($post->ID, 'post_meta');
+                try {
+                    $merged = bl_i18n_patch_apply(get_post_meta($post->ID, BL_I18N_NEWS_META, true), $value, bl_content_insert_languages());
+                } catch (InvalidArgumentException $error) {
+                    return new WP_Error('bl_i18n_patch', $error->getMessage(), ['status' => 400]);
+                }
+                // update_post_meta() unslashes, so slash the whole table: stored entries and new ones keep their backslashes.
+                $written = update_post_meta($post->ID, BL_I18N_NEWS_META, wp_slash($merged));
+                if ($written === false) {
+                    // False also means "unchanged"; only a table that differs from what was asked for is a failure.
+                    wp_cache_delete($post->ID, 'post_meta');
+                    $expected = sanitize_meta(BL_I18N_NEWS_META, $merged, 'post', 'bl_news');
+                    if (get_post_meta($post->ID, BL_I18N_NEWS_META, true) !== $expected) return new WP_Error('bl_i18n_patch_failed', 'The translations could not be saved.', ['status' => 500]);
+                }
+                return true;
+            });
         },
         'schema' => [
             'description' => '只写：{"es": {"set": {英文: 译文}, "unset": [英文…]}} 合并进 _bl_i18n，不整表替换。先删 unset 再写 set。',
@@ -204,6 +250,7 @@ function bl_content_insert_pre_insert($prepared, WP_REST_Request $request)
     if ($insert !== null) {
         if ($request['content'] !== null) return new WP_Error('bl_content_insert', 'Send either "content" or "bl_content_insert", not both.', ['status' => 400]);
         $id = (int) ($prepared->ID ?? 0);
+        if ($id > 0 && !bl_content_insert_body_owned($id)) return new WP_Error('bl_content_insert_unmanaged', 'This story is still drawn from its imported sections, not its body; save the whole body once before inserting into it.', ['status' => 400]);
         try {
             bl_content_insert_apply($id > 0 ? (string) get_post_field('post_content', $id, 'raw') : '', $insert);
         } catch (InvalidArgumentException $error) {

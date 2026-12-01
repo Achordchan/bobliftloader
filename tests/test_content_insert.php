@@ -30,6 +30,13 @@ $check(str_contains($inFigure, "</figure>\n" . $para), 'after: inside a table in
 $heading = bl_content_insert_apply($body, ['after' => 'Sizes', 'html' => $para]);
 $check(str_contains($heading, "<h2>Sizes</h2>\n" . $para), 'after: not placed after the heading');
 
+// The same paragraph after another section does not count as already done; only the HTML right after this element does.
+$cta = '<p>Ask us for a quotation.</p>';
+$twice = bl_content_insert_apply($body, ['after' => 'Buyers use several names.', 'html' => $cta]);
+$twice = bl_content_insert_apply($twice, ['after' => 'publish a price list', 'html' => $cta]);
+$check(substr_count($twice, $cta) === 2, 'after: an identical paragraph elsewhere blocked the insertion');
+$check(bl_content_insert_apply($twice, ['after' => 'publish a price list', 'html' => $cta]) === $twice, 'after: a repeat after the block comment inserted again');
+
 // A list of items applies in order.
 $both = bl_content_insert_apply($body, [['at' => 'Buyers use several names.', 'html' => $link], ['after' => 'End.', 'html' => $para]]);
 $check(str_contains($both, $link) && str_ends_with($both, $para), 'a list of items was not applied in order');
