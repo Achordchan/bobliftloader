@@ -701,11 +701,16 @@ function bl_i18n_translate_search_index(string $json, string $lang, array $dicti
 
 /**
  * A saved translation or its key (option bl_i18n_{code}_strings), safe and in the dictionary's own form: plain text
- * with only the placeholders <t0>…</t19> and <br>, which keep no attributes.
+ * with only the placeholders <t0>, <t1>… and <br>, which keep no attributes. The extractor numbers one placeholder per
+ * inline tag, so a paragraph with many links (a sources line) can go past <t19>; allow up to BL_I18N_MAX_PLACEHOLDERS.
  */
+const BL_I18N_MAX_PLACEHOLDERS = 200;
+
 function bl_i18n_clean_markup(string $text): string
 {
-    $placeholders = array_merge(['br'], array_map(static fn(int $n): string => 't' . $n, range(0, 19)));
+    $highest = 19;
+    if (preg_match_all('~</?t(\d+)\b~i', $text, $found)) $highest = max($highest, min(BL_I18N_MAX_PLACEHOLDERS - 1, max(array_map('intval', $found[1]))));
+    $placeholders = array_merge(['br'], array_map(static fn(int $n): string => 't' . $n, range(0, $highest)));
     $text = strip_tags($text, $placeholders);
     $text = (string) preg_replace_callback('~<(/?)(t\d+|br)\b[^>]*>~i', static fn(array $m): string => strtolower($m[2]) === 'br' ? '<br>' : '<' . $m[1] . strtolower($m[2]) . '>', $text);
     return trim($text);
