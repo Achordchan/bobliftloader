@@ -74,6 +74,10 @@ $check(bl_content_insert_block_depth('<!-- wp:image {"id":1} /--><!-- wp:group -
 
 $check(str_contains($refused(fn() => bl_content_insert_apply('<p>Classic.</p>', ['after' => 'Classic.', 'html' => '<!-- wp:paragraph --><p>X.</p><!-- /wp:paragraph -->'])), 'must not contain'), 'block comments in the inserted HTML accepted');
 
+// A snippet running from one paragraph into the next is refused instead of landing inside the matched text.
+$check(str_contains($refused(fn() => bl_content_insert_apply("<p>Repeated.</p><p>Unique continuation.</p>", ['after' => 'Repeated.</p><p>Unique', 'html' => '<p>X.</p>'])), 'runs past'), 'a cross-paragraph snippet accepted');
+$check(str_contains(bl_content_insert_apply("<ul><li>One.</li><li>Two.</li></ul>", ['after' => 'One.</li><li>Two', 'html' => '<p>X.</p>']), "</ul>\n<p>X.</p>"), 'a snippet across two items of one list was refused');
+
 // Refusals: missing or repeated snippet, a snippet ending inside a tag, a snippet outside any paragraph, bad items.
 $check(str_contains($refused(fn() => bl_content_insert_apply($body, ['after' => 'not there', 'html' => $para])), 'occurs 0 times'), 'missing snippet accepted');
 $check(str_contains($refused(fn() => bl_content_insert_apply($body . '<p>End.</p>', ['after' => 'End.', 'html' => $para])), 'occurs 2 times'), 'repeated snippet accepted');

@@ -92,6 +92,7 @@ function bl_content_insert_place(string $content, string $mode, string $snippet,
     }
     $close = bl_content_insert_element_end($content, $start);
     if ($close === null) throw new InvalidArgumentException($label . 'the snippet is not inside a paragraph, heading, list, table, blockquote or figure.');
+    if ($end > $close) throw new InvalidArgumentException($label . 'the snippet runs past the end of its paragraph or container; use a snippet inside one element.');
     if (preg_match('/\G\s*<!--\s*\/wp:[^>]*-->/', $content, $comment, 0, $close)) $close += strlen($comment[0]);
     // Inside a Group, Columns or other parent block a bare paragraph would not be one of its inner blocks, and the editor
     // could drop it or mark the parent invalid: refuse, and leave such a story to the editor.
@@ -268,27 +269,9 @@ function bl_content_insert_body_owned(int $postId): bool
 add_action('rest_api_init', static function (): void {
     register_rest_field(BL_CONTENT_INSERT_TYPES, 'bl_content_insert', [
         'get_callback' => null,
-        'update_callback' => static function ($value, WP_Post $post) {
-            $result = bl_content_insert_locked($post->ID, static function () use ($value, $post) {
-                clean_post_cache($post->ID);
-                if (!bl_content_insert_body_owned($post->ID)) return new WP_Error('bl_content_insert_unmanaged', 'This story is still drawn from its imported sections, not its body; save the whole body once before inserting into it.', ['status' => 400]);
-                $stored = (string) get_post_field('post_content', $post->ID, 'raw');
-                try {
-                    $content = bl_content_insert_apply($stored, bl_content_insert_normalize($value));
-                } catch (InvalidArgumentException $error) {
-                    return new WP_Error('bl_content_insert', $error->getMessage(), ['status' => 400]);
-                }
-                if ($content === $stored) return true;
-                // The marker keeps the story's body authoritative (inc/wp-news-body.php); it is already set, since only such stories get here.
-                $update = ['ID' => $post->ID, 'post_content' => wp_slash($content)];
-                if ($post->post_type === 'bl_news') $update['post_content_filtered'] = 'bl-body-managed';
-                $saved = wp_update_post($update, true);
-                return is_wp_error($saved) ? $saved : true;
-            });
-            if (is_wp_error($result)) return $result;
-            $post->post_content = (string) get_post_field('post_content', $post->ID, 'raw');
-            return true;
-        },
+        // The insertion is applied in rest_pre_insert, to the body core is about to save (bl_content_insert_pre_insert),
+        // so it is part of the request's one save; nothing is left to do once that save is done.
+        'update_callback' => static fn($value, WP_Post $post) => true,
         'schema' => [
             'description' => '只写：{"after": 原文片段, "html": "<p>…</p>"} 在片段所在段落/标题（或最外层列表、表格、figure）之后加一段；{"at": 原文片段, "html": " 一句话…"} 紧接片段插入（段末加一句）。片段按原始 HTML 匹配，全文只能出现一次。每次只发一项；已插入的会跳过。',
             'type' => ['object', 'array'],
@@ -338,10 +321,18 @@ function bl_content_insert_pre_insert($prepared, WP_REST_Request $request)
             // Core's own update runs next and reads the post: drop any copy loaded before the lock was held.
             clean_post_cache($id);
         }
+        // Applied here, under the lock, to the body as stored, and handed to core's own save: the request makes one save, so
+        // an item that cannot be placed refuses the whole request before anything (a title sent alongside included) is written.
         try {
-            bl_content_insert_apply($id > 0 ? (string) get_post_field('post_content', $id, 'raw') : '', bl_content_insert_normalize($insert));
+            $stored = $id > 0 ? (string) get_post_field('post_content', $id, 'raw') : '';
+            $content = bl_content_insert_apply($stored, bl_content_insert_normalize($insert));
         } catch (InvalidArgumentException $error) {
             return new WP_Error('bl_content_insert', $error->getMessage(), ['status' => 400]);
+        }
+        if ($content !== $stored) {
+            $prepared->post_content = $content;
+            // The marker keeps the story's body authoritative (inc/wp-news-body.php); only such stories get here.
+            if (($prepared->post_type ?? get_post_type($id)) === 'bl_news') $prepared->post_content_filtered = 'bl-body-managed';
         }
     }
     $patch = $request['bl_i18n_patch'];
