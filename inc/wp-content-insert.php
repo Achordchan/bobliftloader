@@ -54,6 +54,9 @@ function bl_content_insert_apply(string $content, $items): string
         $html = $item['html'] ?? null;
         if (!is_string($snippet) || trim($snippet) === '') throw new InvalidArgumentException($label . '"' . $mode . '" must be a non-empty string.');
         if (!is_string($html) || trim($html) === '') throw new InvalidArgumentException($label . '"html" must be a non-empty string.');
+        // Block comments in the inserted HTML would change how the body is read (classic or block) between a first try and a
+        // retry; the wrapper, when one is needed, is added here.
+        if (str_contains($html, '<!--')) throw new InvalidArgumentException($label . '"html" must not contain HTML or block comments; send plain HTML.');
         $count = substr_count($content, $snippet);
         if ($count === 1) {
             $content = bl_content_insert_place($content, $mode, $snippet, $html, $label);

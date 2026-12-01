@@ -72,6 +72,8 @@ $check(str_contains($refused(fn() => bl_content_insert_apply($blocks, ['after' =
 $check(str_contains(bl_content_insert_apply($blocks, ['at' => 'Inside group.', 'html' => ' More.']), '<p>Inside group. More.</p>'), 'blocks: at inside a group refused');
 $check(bl_content_insert_block_depth('<!-- wp:image {"id":1} /--><!-- wp:group --><!-- wp:paragraph --><p>x</p><!-- /wp:paragraph -->') === 1, 'block depth miscounted');
 
+$check(str_contains($refused(fn() => bl_content_insert_apply('<p>Classic.</p>', ['after' => 'Classic.', 'html' => '<!-- wp:paragraph --><p>X.</p><!-- /wp:paragraph -->'])), 'must not contain'), 'block comments in the inserted HTML accepted');
+
 // Refusals: missing or repeated snippet, a snippet ending inside a tag, a snippet outside any paragraph, bad items.
 $check(str_contains($refused(fn() => bl_content_insert_apply($body, ['after' => 'not there', 'html' => $para])), 'occurs 0 times'), 'missing snippet accepted');
 $check(str_contains($refused(fn() => bl_content_insert_apply($body . '<p>End.</p>', ['after' => 'End.', 'html' => $para])), 'occurs 2 times'), 'repeated snippet accepted');
