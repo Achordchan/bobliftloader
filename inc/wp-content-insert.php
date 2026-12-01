@@ -1,0 +1,226 @@
+<?php
+declare(strict_types=1);
+defined('ABSPATH') || exit;
+
+/**
+ * Small edits to a story without sending the whole story back. Adding an internal link to an old article used to mean
+ * reading the full body and the full _bl_i18n table through the connector and writing both back (tens of KB each, easy
+ * to get wrong). Two write-only REST fields on bl_news (and bl_application for the body) do the same in a few lines:
+ *
+ * bl_content_insert: one item or a list of items, applied in order to the stored body (raw HTML).
+ *   {"after": snippet, "html": "<p>…</p>"}  adds the HTML after the element that holds the snippet: its paragraph or
+ *       heading, or the whole outermost list, table, blockquote, figure or details element when the snippet sits inside
+ *       one, and after a block's closing comment when one follows.
+ *   {"at": snippet, "html": " Our <a href=…>guide</a> …"}  adds the HTML right after the snippet, inside its paragraph
+ *       (an extra sentence at the end of a paragraph). The snippet must not end inside a tag.
+ *   The snippet is matched against the raw body (straight quotes, &amp; as stored) and must occur exactly once. An item
+ *   whose HTML is already in place is skipped, so the same request can be sent twice. If any item cannot be placed the
+ *   whole request is refused before anything is saved. A request that also sends "content" is refused.
+ *
+ * bl_i18n_patch: {"es": {"set": {English: translation, …}, "unset": [English, …]}} merges into _bl_i18n instead of
+ *   replacing it: "unset" removes entries (a missing one is skipped), then "set" adds or overwrites. Keys are cleaned the
+ *   same way the full meta write cleans them. A request that also sends meta._bl_i18n is refused. When a paragraph gets
+ *   an extra sentence, unset its old English key and set the new one; when an "after" item adds a paragraph, set its key.
+ *
+ * Both are saved through the normal post and meta APIs, so KSES, revisions and the meta sanitizer apply as usual.
+ */
+
+const BL_CONTENT_INSERT_TYPES = ['bl_news', 'bl_application'];
+
+/** Elements an "after" item goes after as a whole when the snippet sits anywhere inside them. */
+const BL_CONTENT_INSERT_CONTAINERS = ['ul', 'ol', 'table', 'blockquote', 'figure', 'details', 'dl'];
+
+/** Elements an "after" item goes after when no container holds the snippet. */
+const BL_CONTENT_INSERT_BLOCKS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre'];
+
+/**
+ * Applies insert items to a body and returns the new body. Throws InvalidArgumentException with a message for the
+ * client when an item is malformed or cannot be placed.
+ */
+function bl_content_insert_apply(string $content, $items): string
+{
+    if (is_array($items) && $items !== [] && !array_is_list($items)) $items = [$items];
+    if (!is_array($items) || $items === []) throw new InvalidArgumentException('bl_content_insert needs an item {"after"|"at": snippet, "html": html} or a list of them.');
+    foreach ($items as $n => $item) {
+        $label = 'Item ' . ((int) $n + 1) . ': ';
+        if (!is_array($item)) throw new InvalidArgumentException($label . 'not an object.');
+        $mode = isset($item['after']) ? 'after' : (isset($item['at']) ? 'at' : '');
+        if ($mode === '' || (isset($item['after']) && isset($item['at']))) throw new InvalidArgumentException($label . 'send exactly one of "after" or "at".');
+        $snippet = $item[$mode];
+        $html = $item['html'] ?? null;
+        if (!is_string($snippet) || trim($snippet) === '') throw new InvalidArgumentException($label . '"' . $mode . '" must be a non-empty string.');
+        if (!is_string($html) || trim($html) === '') throw new InvalidArgumentException($label . '"html" must be a non-empty string.');
+        $count = substr_count($content, $snippet);
+        if ($count !== 1) throw new InvalidArgumentException($label . 'the snippet occurs ' . $count . ' times in the stored body; it must occur exactly once (match the raw HTML: straight quotes, &amp;, no text across a tag).');
+        $start = strpos($content, $snippet);
+        $end = $start + strlen($snippet);
+        if (bl_content_insert_inside_tag($content, $start) || bl_content_insert_inside_tag($content, $end)) throw new InvalidArgumentException($label . 'the snippet starts or ends inside a tag.');
+        if ($mode === 'at') {
+            if (substr($content, $end, strlen($html)) === $html) continue;
+            $content = substr($content, 0, $end) . $html . substr($content, $end);
+            continue;
+        }
+        if (str_contains($content, trim($html))) continue;
+        $close = bl_content_insert_element_end($content, $start);
+        if ($close === null) throw new InvalidArgumentException($label . 'the snippet is not inside a paragraph, heading, list, table, blockquote or figure.');
+        if (preg_match('/\G\s*<!--\s*\/wp:[^>]*-->/', $content, $comment, 0, $close)) $close += strlen($comment[0]);
+        $content = substr($content, 0, $close) . "\n" . trim($html) . substr($content, $close);
+    }
+    return $content;
+}
+
+/** Whether a byte offset falls inside a tag or comment (between "<" and its ">"). */
+function bl_content_insert_inside_tag(string $content, int $offset): bool
+{
+    $before = substr($content, 0, $offset);
+    $open = strrpos($before, '<');
+    if ($open === false) return false;
+    $closed = strrpos($before, '>');
+    return $closed === false || $closed < $open;
+}
+
+/**
+ * The offset just past the closing tag of the element an "after" item goes after, for the snippet at $offset: the
+ * outermost container holding it, else the innermost paragraph-like block. Null when neither holds it.
+ */
+function bl_content_insert_element_end(string $content, int $offset): ?int
+{
+    $tracked = array_merge(BL_CONTENT_INSERT_CONTAINERS, BL_CONTENT_INSERT_BLOCKS);
+    preg_match_all('~<!--.*?-->|<(/?)([a-zA-Z][a-zA-Z0-9]*)\b[^>]*?(/?)>~s', $content, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+    $stack = [];
+    $target = null;
+    foreach ($tags as $tag) {
+        $at = $tag[0][1];
+        if ($target === null && $at >= $offset) {
+            $containers = array_values(array_filter($stack, static fn($open) => in_array($open[0], BL_CONTENT_INSERT_CONTAINERS, true)));
+            if ($containers) $target = $containers[0];
+            else {
+                $blocks = array_values(array_filter($stack, static fn($open) => in_array($open[0], BL_CONTENT_INSERT_BLOCKS, true)));
+                if (!$blocks) return null;
+                $target = end($blocks);
+            }
+        }
+        if (!isset($tag[2]) || $tag[2][0] === '') continue;
+        $name = strtolower($tag[2][0]);
+        if (!in_array($name, $tracked, true) || ($tag[3][0] ?? '') === '/') continue;
+        if ($tag[1][0] === '') {
+            $stack[] = [$name, count($stack)];
+            continue;
+        }
+        // A closing tag pops back to its opener, forgiving unclosed inner elements.
+        for ($i = count($stack) - 1; $i >= 0 && $stack[$i][0] !== $name; $i--);
+        if ($i < 0) continue;
+        if ($target !== null && $i === $target[1] && $stack[$i] === $target) return $at + strlen($tag[0][0]);
+        array_splice($stack, $i);
+    }
+    return null;
+}
+
+/**
+ * Merges a patch into a story's saved translations and returns the new table (not yet cleaned by the meta sanitizer).
+ * Throws InvalidArgumentException when the patch is malformed or names a language the site does not have.
+ */
+function bl_i18n_patch_apply($saved, $patch, array $languages): array
+{
+    $saved = is_array($saved) ? $saved : [];
+    if (!is_array($patch) || $patch === [] || array_is_list($patch)) throw new InvalidArgumentException('bl_i18n_patch needs {"es": {"set": {…}, "unset": […]}}.');
+    $normalize = static fn($text): string => bl_i18n_key(bl_i18n_clean_markup((string) $text));
+    foreach ($patch as $lang => $ops) {
+        if (!in_array($lang, $languages, true)) throw new InvalidArgumentException('bl_i18n_patch: unknown language "' . $lang . '".');
+        if (!is_array($ops) || array_diff(array_keys($ops), ['set', 'unset'])) throw new InvalidArgumentException('bl_i18n_patch.' . $lang . ' takes only "set" and "unset".');
+        $table = is_array($saved[$lang] ?? null) ? $saved[$lang] : [];
+        $unset = $ops['unset'] ?? [];
+        if (!is_array($unset) || !array_is_list($unset)) throw new InvalidArgumentException('bl_i18n_patch.' . $lang . '.unset must be a list of English keys.');
+        foreach ($unset as $key) {
+            if (!is_string($key)) throw new InvalidArgumentException('bl_i18n_patch.' . $lang . '.unset holds a non-string.');
+            $wanted = $normalize($key);
+            foreach (array_keys($table) as $existing) if ($existing === $key || $normalize($existing) === $wanted) unset($table[$existing]);
+        }
+        $set = $ops['set'] ?? [];
+        if (!is_array($set) || ($set !== [] && array_is_list($set))) throw new InvalidArgumentException('bl_i18n_patch.' . $lang . '.set must be an object {English: translation}.');
+        foreach ($set as $key => $text) {
+            if (!is_string($text) || trim($text) === '') throw new InvalidArgumentException('bl_i18n_patch.' . $lang . '.set has an empty translation for "' . $key . '".');
+            $table[(string) $key] = $text;
+        }
+        $saved[$lang] = $table;
+    }
+    return $saved;
+}
+
+if (!function_exists('register_rest_field')) return;
+
+/** Languages other than English, as _bl_i18n stores them. */
+function bl_content_insert_languages(): array
+{
+    return array_values(array_filter(array_keys(BL_I18N_LANGUAGES), static fn($code) => $code !== 'en'));
+}
+
+add_action('rest_api_init', static function (): void {
+    register_rest_field(BL_CONTENT_INSERT_TYPES, 'bl_content_insert', [
+        'get_callback' => null,
+        'update_callback' => static function ($value, WP_Post $post) {
+            $stored = (string) get_post_field('post_content', $post->ID, 'raw');
+            try {
+                $content = bl_content_insert_apply($stored, $value);
+            } catch (InvalidArgumentException $error) {
+                return new WP_Error('bl_content_insert', $error->getMessage(), ['status' => 400]);
+            }
+            if ($content === $stored) return true;
+            $saved = wp_update_post(['ID' => $post->ID, 'post_content' => wp_slash($content)], true);
+            if (is_wp_error($saved)) return $saved;
+            $post->post_content = (string) get_post_field('post_content', $post->ID, 'raw');
+            return true;
+        },
+        'schema' => [
+            'description' => '只写：{"after": 原文片段, "html": "<p>…</p>"} 在片段所在段落/标题（或最外层列表、表格、figure）之后加一段；{"at": 原文片段, "html": " 一句话…"} 紧接片段插入（段末加一句）。片段按原始 HTML 匹配，全文只能出现一次。可发一项或列表；已插入的会跳过。',
+            'type' => ['object', 'array'],
+            'context' => ['edit'],
+        ],
+    ]);
+    register_rest_field('bl_news', 'bl_i18n_patch', [
+        'get_callback' => null,
+        'update_callback' => static function ($value, WP_Post $post) {
+            try {
+                $merged = bl_i18n_patch_apply(get_post_meta($post->ID, BL_I18N_NEWS_META, true), $value, bl_content_insert_languages());
+            } catch (InvalidArgumentException $error) {
+                return new WP_Error('bl_i18n_patch', $error->getMessage(), ['status' => 400]);
+            }
+            update_post_meta($post->ID, BL_I18N_NEWS_META, $merged);
+            return true;
+        },
+        'schema' => [
+            'description' => '只写：{"es": {"set": {英文: 译文}, "unset": [英文…]}} 合并进 _bl_i18n，不整表替换。先删 unset 再写 set。',
+            'type' => 'object',
+            'context' => ['edit'],
+        ],
+    ]);
+});
+
+/** Refuses a request that sends a field together with the whole value it edits, and checks insertions before any save. */
+function bl_content_insert_pre_insert($prepared, WP_REST_Request $request)
+{
+    if (is_wp_error($prepared)) return $prepared;
+    $insert = $request['bl_content_insert'];
+    if ($insert !== null) {
+        if ($request['content'] !== null) return new WP_Error('bl_content_insert', 'Send either "content" or "bl_content_insert", not both.', ['status' => 400]);
+        $id = (int) ($prepared->ID ?? 0);
+        try {
+            bl_content_insert_apply($id > 0 ? (string) get_post_field('post_content', $id, 'raw') : '', $insert);
+        } catch (InvalidArgumentException $error) {
+            return new WP_Error('bl_content_insert', $error->getMessage(), ['status' => 400]);
+        }
+    }
+    $patch = $request['bl_i18n_patch'];
+    if ($patch !== null) {
+        $meta = $request['meta'];
+        if (is_array($meta) && array_key_exists(BL_I18N_NEWS_META, $meta)) return new WP_Error('bl_i18n_patch', 'Send either meta._bl_i18n or "bl_i18n_patch", not both.', ['status' => 400]);
+        try {
+            bl_i18n_patch_apply([], $patch, bl_content_insert_languages());
+        } catch (InvalidArgumentException $error) {
+            return new WP_Error('bl_i18n_patch', $error->getMessage(), ['status' => 400]);
+        }
+    }
+    return $prepared;
+}
+foreach (BL_CONTENT_INSERT_TYPES as $bl_insert_type) add_filter('rest_pre_insert_' . $bl_insert_type, 'bl_content_insert_pre_insert', 10, 2);
+unset($bl_insert_type);
