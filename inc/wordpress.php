@@ -142,6 +142,8 @@ function bl_wp_article_record(WP_Post $post): array
     // The person who wrote it: name, job title and biography from their profile, avatar, and how many stories they have published. No contact details are shown.
     $author = (int) $post->post_author;
     if ($author) $record['author'] = ['name' => get_the_author_meta('display_name', $author), 'title' => (string) get_user_meta($author, 'bl_title', true), 'avatar' => bl_author_avatar($author), 'bio' => trim((string) (get_user_meta($author, 'bl_bio', true) ?: get_the_author_meta('description', $author)))];
+    // An 'updated' carried in the stored record (imported seed data) does not count; only the hand-set date does.
+    unset($record['updated']);
     if (($updated = bl_substantive_update($post)) !== '') $record['updated'] = $updated;
     $record['image'] = get_the_post_thumbnail_url($post, 'large') ?: bl_wp_image($record['image']);
     $record['image_id'] = $record['image'] && $record['image'] === get_the_post_thumbnail_url($post, 'large') ? (int) get_post_thumbnail_id($post) : 0;
@@ -181,6 +183,8 @@ function bl_wp_application_record(WP_Post $post): array
     $record['date'] = get_the_date('Y-m-d', $post);
     // The list carries no rendered body (every page reads it for cards and search); the case page renders its own.
     $record['excerpt'] = $post->post_excerpt ?: wp_trim_words(wp_strip_all_tags(strip_shortcodes($post->post_content)), 35);
+    // An 'updated' carried in the stored record (imported seed data) does not count; only the hand-set date does.
+    unset($record['updated']);
     if (($updated = bl_substantive_update($post)) !== '') $record['updated'] = $updated;
     // No cover chosen: the job's own scene picture, so a card is never empty.
     $record['image'] = get_the_post_thumbnail_url($post, 'large') ?: ($hub['image'] ?? bl_asset('images/app-site-prep.webp'));
