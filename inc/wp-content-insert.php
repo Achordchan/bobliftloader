@@ -10,7 +10,8 @@ defined('ABSPATH') || exit;
  * bl_content_insert: one item per request, applied to the stored body (raw HTML).
  *   {"after": snippet, "html": "<p>…</p>"}  adds the HTML after the element that holds the snippet: its paragraph or
  *       heading, or the whole outermost list, table, blockquote, figure or details element when the snippet sits inside
- *       one, and after a block's closing comment when one follows.
+ *       one, and after a block's closing comment when one follows. In a block-editor body the paragraph goes in as its
+ *       own HTML block, and a snippet inside a nested block (group, columns) is refused.
  *   {"at": snippet, "html": " Our <a href=…>guide</a> …"}  adds the HTML right after the snippet, inside its paragraph
  *       (an extra sentence at the end of a paragraph). The snippet must not end inside a tag.
  *   The snippet is matched against the raw body (straight quotes, &amp; as stored) and must occur exactly once. An item
@@ -60,7 +61,7 @@ function bl_content_insert_apply(string $content, $items): string
         }
         // The inserted HTML may itself repeat the snippet. A retry is recognised when taking that one insertion out leaves a
         // body where the snippet is unique and placing the item again gives back exactly the current body.
-        $inserted = $mode === 'at' ? $snippet . $html : "\n" . trim($html);
+        $inserted = $mode === 'at' ? $snippet . $html : "\n" . bl_content_insert_after_html($content, $html);
         if ($count > 1 && substr_count($content, $inserted) === 1) {
             $at = strpos($content, $inserted);
             $without = substr($content, 0, $at) . ($mode === 'at' ? $snippet : '') . substr($content, $at + strlen($inserted));
@@ -89,9 +90,32 @@ function bl_content_insert_place(string $content, string $mode, string $snippet,
     $close = bl_content_insert_element_end($content, $start);
     if ($close === null) throw new InvalidArgumentException($label . 'the snippet is not inside a paragraph, heading, list, table, blockquote or figure.');
     if (preg_match('/\G\s*<!--\s*\/wp:[^>]*-->/', $content, $comment, 0, $close)) $close += strlen($comment[0]);
+    // Inside a Group, Columns or other parent block a bare paragraph would not be one of its inner blocks, and the editor
+    // could drop it or mark the parent invalid: refuse, and leave such a story to the editor.
+    if (bl_content_insert_block_depth(substr($content, 0, $close)) > 0) throw new InvalidArgumentException($label . 'the snippet is inside a nested block (group, columns…); "after" can only add a paragraph at the top level. Use "at" or the editor.');
+    $insertion = bl_content_insert_after_html($content, $html);
     // Already done only when this exact HTML follows this element; the same paragraph elsewhere in the story does not count.
-    if (preg_match('/\G\s*/', $content, $space, 0, $close) && substr($content, $close + strlen($space[0]), strlen(trim($html))) === trim($html)) return $content;
-    return substr($content, 0, $close) . "\n" . trim($html) . substr($content, $close);
+    if (preg_match('/\G\s*/', $content, $space, 0, $close) && substr($content, $close + strlen($space[0]), strlen($insertion)) === $insertion) return $content;
+    return substr($content, 0, $close) . "\n" . $insertion . substr($content, $close);
+}
+
+/** How many block comments (<!-- wp:name -->) are still open at the end of $html; self-closing ones do not count. */
+function bl_content_insert_block_depth(string $html): int
+{
+    preg_match_all('~<!--\s*(/?)wp:[a-z0-9/_-]+(?:\s[^>]*?)?\s*(/?)-->~i', $html, $comments, PREG_SET_ORDER);
+    $depth = 0;
+    foreach ($comments as $comment) {
+        if ($comment[2] === '/') continue;
+        $depth += $comment[1] === '/' ? -1 : 1;
+    }
+    return max(0, $depth);
+}
+
+/** The HTML an "after" item adds: as written in a classic body, wrapped as its own HTML block in a block-editor body. */
+function bl_content_insert_after_html(string $content, string $html): string
+{
+    $html = trim($html);
+    return str_contains($content, '<!-- wp:') ? "<!-- wp:html -->\n" . $html . "\n<!-- /wp:html -->" : $html;
 }
 
 /** A tag or comment, with quoted attribute values (which may hold ">") kept inside the tag. */

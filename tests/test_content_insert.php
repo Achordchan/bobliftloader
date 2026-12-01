@@ -20,15 +20,17 @@ $check(bl_content_insert_apply($once, ['at' => 'Buyers use several names.', 'htm
 
 // "after": a new paragraph after the paragraph, after the block's closing comment, after the whole list or figure.
 $para = '<p>Our <a href="/news/mini-dumper-price/">price guide</a> lists the factors.</p>';
+// $body holds a paragraph block, so it is a block-editor body: a new paragraph goes in as its own HTML block.
+$block = "<!-- wp:html -->\n" . $para . "\n<!-- /wp:html -->";
 $after = bl_content_insert_apply($body, ['after' => 'publish a price list', 'html' => $para]);
-$check(str_contains($after, "<!-- /wp:paragraph -->\n" . $para), 'after: not placed after the block comment');
+$check(str_contains($after, "<!-- /wp:paragraph -->\n" . $block), 'after: not placed after the block comment');
 $check(bl_content_insert_apply($after, ['after' => 'publish a price list', 'html' => $para]) === $after, 'after: a repeat inserted twice');
 $inList = bl_content_insert_apply($body, ['after' => 'also called mini loaders', 'html' => $para]);
-$check(str_contains($inList, "</ul>\n" . $para), 'after: inside a list it must go after the whole list');
+$check(str_contains($inList, "</ul>\n" . $block), 'after: inside a list it must go after the whole list');
 $inFigure = bl_content_insert_apply($body, ['after' => 'FY30 cell', 'html' => $para]);
-$check(str_contains($inFigure, "</figure>\n" . $para), 'after: inside a table in a figure it must go after the figure');
+$check(str_contains($inFigure, "</figure>\n" . $block), 'after: inside a table in a figure it must go after the figure');
 $heading = bl_content_insert_apply($body, ['after' => 'Sizes', 'html' => $para]);
-$check(str_contains($heading, "<h2>Sizes</h2>\n" . $para), 'after: not placed after the heading');
+$check(str_contains($heading, "<h2>Sizes</h2>\n" . $block), 'after: not placed after the heading');
 
 // The same paragraph after another section does not count as already done; only the HTML right after this element does.
 $cta = '<p>Ask us for a quotation.</p>';
@@ -49,7 +51,7 @@ $check(str_ends_with(bl_content_insert_apply($attr, ['after' => 'Text here.', 'h
 $check($refused(fn() => bl_content_insert_apply('<!-- note > x --><p>A.</p>', ['at' => 'x', 'html' => ' X.'])) !== '', 'a snippet inside a comment accepted');
 
 // A snippet given as a whole top-level element is placed after that element.
-$check(bl_content_insert_apply($body, ['after' => '<p>End.</p>', 'html' => $para]) === $body . "\n" . $para, 'after: a whole "<p>…</p>" snippet was not placed');
+$check(bl_content_insert_apply($body, ['after' => '<p>End.</p>', 'html' => $para]) === $body . "\n" . $block, 'after: a whole "<p>…</p>" snippet was not placed');
 
 // The inserted HTML may repeat the snippet: a retry is still recognised in both modes, and a real second copy still fails.
 $echo = ' More <a href="/news/x/">mini loaders</a> here.';
@@ -59,6 +61,16 @@ $echoPara = '<p>Read about the price list here.</p>';
 $firstAfter = bl_content_insert_apply($body, ['after' => 'price list', 'html' => $echoPara]);
 $check(bl_content_insert_apply($firstAfter, ['after' => 'price list', 'html' => $echoPara]) === $firstAfter, 'after: retry failed when the HTML repeats the snippet');
 $check($refused(fn() => bl_content_insert_apply($firstAfter, ['after' => 'price list', 'html' => '<p>Another price list note.</p>'])) !== '', 'a snippet made ambiguous by an earlier insertion was accepted');
+
+// Block-editor bodies: a top-level paragraph block gets the new paragraph as its own HTML block (retry recognised);
+// a paragraph inside a group block is refused for "after" but still takes an "at" sentence.
+$blocks = "<!-- wp:paragraph -->\n<p>Top level.</p>\n<!-- /wp:paragraph -->\n<!-- wp:group -->\n<div class=\"wp-block-group\"><!-- wp:paragraph -->\n<p>Inside group.</p>\n<!-- /wp:paragraph --></div>\n<!-- /wp:group -->";
+$top = bl_content_insert_apply($blocks, ['after' => 'Top level.', 'html' => '<p>New.</p>']);
+$check(str_contains($top, "<!-- /wp:paragraph -->\n<!-- wp:html -->\n<p>New.</p>\n<!-- /wp:html -->\n<!-- wp:group -->"), 'blocks: top-level paragraph not added as an HTML block');
+$check(bl_content_insert_apply($top, ['after' => 'Top level.', 'html' => '<p>New.</p>']) === $top, 'blocks: retry inserted again');
+$check(str_contains($refused(fn() => bl_content_insert_apply($blocks, ['after' => 'Inside group.', 'html' => '<p>New.</p>'])), 'nested block'), 'blocks: after inside a group accepted');
+$check(str_contains(bl_content_insert_apply($blocks, ['at' => 'Inside group.', 'html' => ' More.']), '<p>Inside group. More.</p>'), 'blocks: at inside a group refused');
+$check(bl_content_insert_block_depth('<!-- wp:image {"id":1} /--><!-- wp:group --><!-- wp:paragraph --><p>x</p><!-- /wp:paragraph -->') === 1, 'block depth miscounted');
 
 // Refusals: missing or repeated snippet, a snippet ending inside a tag, a snippet outside any paragraph, bad items.
 $check(str_contains($refused(fn() => bl_content_insert_apply($body, ['after' => 'not there', 'html' => $para])), 'occurs 0 times'), 'missing snippet accepted');
