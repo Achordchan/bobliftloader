@@ -21,4 +21,5 @@ $check(bl_substantive_update($c) === '', 'a date on the publish day counts as an
 $GLOBALS['meta'][1]['_bl_substantive_update'] = '23/11/2026';
 $check(bl_substantive_update($a) === '', 'a malformed date is shown');
 $check(bl_sanitize_substantive_update(' 2026-11-23 ') === '2026-11-23' && bl_sanitize_substantive_update('2026-02-30') === '' && bl_sanitize_substantive_update(['x']) === '', 'the date is not sanitised to Y-m-d');
+$check(bl_sanitize_substantive_update("2026-11\0-23") === '' && bl_sanitize_substantive_update("2026-11-23\0x") === '' && bl_sanitize_substantive_update("2026-11-23\n") === '2026-11-23', 'a null byte throws or a value with one is kept');
 echo "substantive update: $checks checks passed\n";
