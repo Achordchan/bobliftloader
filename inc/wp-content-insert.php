@@ -54,23 +54,44 @@ function bl_content_insert_apply(string $content, $items): string
         if (!is_string($snippet) || trim($snippet) === '') throw new InvalidArgumentException($label . '"' . $mode . '" must be a non-empty string.');
         if (!is_string($html) || trim($html) === '') throw new InvalidArgumentException($label . '"html" must be a non-empty string.');
         $count = substr_count($content, $snippet);
-        if ($count !== 1) throw new InvalidArgumentException($label . 'the snippet occurs ' . $count . ' times in the stored body; it must occur exactly once (match the raw HTML: straight quotes, &amp;, no text across a tag).');
-        $start = strpos($content, $snippet);
-        $end = $start + strlen($snippet);
-        if (bl_content_insert_inside_tag($content, $start) || bl_content_insert_inside_tag($content, $end)) throw new InvalidArgumentException($label . 'the snippet starts or ends inside a tag.');
-        if ($mode === 'at') {
-            if (substr($content, $end, strlen($html)) === $html) continue;
-            $content = substr($content, 0, $end) . $html . substr($content, $end);
+        if ($count === 1) {
+            $content = bl_content_insert_place($content, $mode, $snippet, $html, $label);
             continue;
         }
-        $close = bl_content_insert_element_end($content, $start);
-        if ($close === null) throw new InvalidArgumentException($label . 'the snippet is not inside a paragraph, heading, list, table, blockquote or figure.');
-        if (preg_match('/\G\s*<!--\s*\/wp:[^>]*-->/', $content, $comment, 0, $close)) $close += strlen($comment[0]);
-        // Already done only when this exact HTML follows this element; the same paragraph elsewhere in the story does not count.
-        if (preg_match('/\G\s*/', $content, $space, 0, $close) && substr($content, $close + strlen($space[0]), strlen(trim($html))) === trim($html)) continue;
-        $content = substr($content, 0, $close) . "\n" . trim($html) . substr($content, $close);
+        // The inserted HTML may itself repeat the snippet. A retry is recognised when taking that one insertion out leaves a
+        // body where the snippet is unique and placing the item again gives back exactly the current body.
+        $inserted = $mode === 'at' ? $snippet . $html : "\n" . trim($html);
+        if ($count > 1 && substr_count($content, $inserted) === 1) {
+            $at = strpos($content, $inserted);
+            $without = substr($content, 0, $at) . ($mode === 'at' ? $snippet : '') . substr($content, $at + strlen($inserted));
+            if (substr_count($without, $snippet) === 1) {
+                try {
+                    if (bl_content_insert_place($without, $mode, $snippet, $html, $label) === $content) continue;
+                } catch (InvalidArgumentException $ignored) {
+                }
+            }
+        }
+        throw new InvalidArgumentException($label . 'the snippet occurs ' . $count . ' times in the stored body; it must occur exactly once (match the raw HTML: straight quotes, &amp;, no text across a tag).');
     }
     return $content;
+}
+
+/** Places one item whose snippet occurs once; returns the body unchanged when the item is already in place. */
+function bl_content_insert_place(string $content, string $mode, string $snippet, string $html, string $label): string
+{
+    $start = strpos($content, $snippet);
+    $end = $start + strlen($snippet);
+    if (bl_content_insert_inside_tag($content, $start) || bl_content_insert_inside_tag($content, $end)) throw new InvalidArgumentException($label . 'the snippet starts or ends inside a tag.');
+    if ($mode === 'at') {
+        if (substr($content, $end, strlen($html)) === $html) return $content;
+        return substr($content, 0, $end) . $html . substr($content, $end);
+    }
+    $close = bl_content_insert_element_end($content, $start);
+    if ($close === null) throw new InvalidArgumentException($label . 'the snippet is not inside a paragraph, heading, list, table, blockquote or figure.');
+    if (preg_match('/\G\s*<!--\s*\/wp:[^>]*-->/', $content, $comment, 0, $close)) $close += strlen($comment[0]);
+    // Already done only when this exact HTML follows this element; the same paragraph elsewhere in the story does not count.
+    if (preg_match('/\G\s*/', $content, $space, 0, $close) && substr($content, $close + strlen($space[0]), strlen(trim($html))) === trim($html)) return $content;
+    return substr($content, 0, $close) . "\n" . trim($html) . substr($content, $close);
 }
 
 /** A tag or comment, with quoted attribute values (which may hold ">") kept inside the tag. */
@@ -97,9 +118,11 @@ function bl_content_insert_element_end(string $content, int $offset): ?int
     preg_match_all(BL_CONTENT_INSERT_TAG, $content, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
     $stack = [];
     $target = null;
+    // The target is chosen at the first tag after the snippet's start, so an element that opens exactly at the start (a
+    // snippet given as a whole "<p>…</p>") is already on the stack.
     foreach ($tags as $tag) {
         $at = $tag[0][1];
-        if ($target === null && $at >= $offset) {
+        if ($target === null && $at > $offset) {
             $containers = array_values(array_filter($stack, static fn($open) => in_array($open[0], BL_CONTENT_INSERT_CONTAINERS, true)));
             if ($containers) $target = $containers[0];
             else {

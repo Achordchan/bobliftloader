@@ -48,6 +48,18 @@ $check(bl_content_insert_apply($attr, ['at' => 'Text here.', 'html' => ' X.']) =
 $check(str_ends_with(bl_content_insert_apply($attr, ['after' => 'Text here.', 'html' => '<p>Y.</p>']), "</p>\n<p>Y.</p>"), 'after: attribute holding ">" broke element matching');
 $check($refused(fn() => bl_content_insert_apply('<!-- note > x --><p>A.</p>', ['at' => 'x', 'html' => ' X.'])) !== '', 'a snippet inside a comment accepted');
 
+// A snippet given as a whole top-level element is placed after that element.
+$check(bl_content_insert_apply($body, ['after' => '<p>End.</p>', 'html' => $para]) === $body . "\n" . $para, 'after: a whole "<p>…</p>" snippet was not placed');
+
+// The inserted HTML may repeat the snippet: a retry is still recognised in both modes, and a real second copy still fails.
+$echo = ' More <a href="/news/x/">mini loaders</a> here.';
+$first = bl_content_insert_apply($body, ['at' => 'also called mini loaders', 'html' => $echo]);
+$check(bl_content_insert_apply($first, ['at' => 'also called mini loaders', 'html' => $echo]) === $first, 'at: retry failed when the HTML repeats the snippet');
+$echoPara = '<p>Read about the price list here.</p>';
+$firstAfter = bl_content_insert_apply($body, ['after' => 'price list', 'html' => $echoPara]);
+$check(bl_content_insert_apply($firstAfter, ['after' => 'price list', 'html' => $echoPara]) === $firstAfter, 'after: retry failed when the HTML repeats the snippet');
+$check($refused(fn() => bl_content_insert_apply($firstAfter, ['after' => 'price list', 'html' => '<p>Another price list note.</p>'])) !== '', 'a snippet made ambiguous by an earlier insertion was accepted');
+
 // Refusals: missing or repeated snippet, a snippet ending inside a tag, a snippet outside any paragraph, bad items.
 $check(str_contains($refused(fn() => bl_content_insert_apply($body, ['after' => 'not there', 'html' => $para])), 'occurs 0 times'), 'missing snippet accepted');
 $check(str_contains($refused(fn() => bl_content_insert_apply($body . '<p>End.</p>', ['after' => 'End.', 'html' => $para])), 'occurs 2 times'), 'repeated snippet accepted');
