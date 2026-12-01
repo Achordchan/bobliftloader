@@ -91,6 +91,31 @@ function bl_wp_articles(): array
     return array_map('bl_wp_article_record', get_posts(['post_type' => 'bl_news', 'post_status' => 'publish', 'numberposts' => -1, 'orderby' => 'date', 'order' => 'DESC']));
 }
 
+/**
+ * The "Updated" date a story or case shows, and its Article dateModified: the hand-set _bl_substantive_update (Y-m-d),
+ * when it is later than the publish date; '' otherwise.
+ *
+ * WordPress moves a post's modified time on every save (an internal link added, one sentence corrected, a translation
+ * saved), and Google asks sites not to change a page's date unless its content has changed substantially
+ * (developers.google.com/search/docs/fundamentals/gen-ai-attribution-factuality). So the date shown is set by hand
+ * only when a story is really rewritten or extended. The sitemap and IndexNow still follow the modified time.
+ */
+function bl_substantive_update(WP_Post $post): string
+{
+    $date = bl_sanitize_substantive_update(get_post_meta($post->ID, '_bl_substantive_update', true));
+    return $date !== '' && $date > get_the_date('Y-m-d', $post) ? $date : '';
+}
+
+/** A valid Y-m-d date, or '' (clears it). */
+function bl_sanitize_substantive_update($value): string
+{
+    $value = is_scalar($value) ? trim((string) $value) : '';
+    // Shape first: createFromFormat() throws on a null byte instead of returning false.
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $value)) return '';
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+    return $date && $date->format('Y-m-d') === $value ? $value : '';
+}
+
 /** One news article as the front end reads it, from a post (the saved one, or WordPress's preview copy of it). */
 function bl_wp_article_record(WP_Post $post): array
 {
@@ -117,7 +142,9 @@ function bl_wp_article_record(WP_Post $post): array
     // The person who wrote it: name, job title and biography from their profile, avatar, and how many stories they have published. No contact details are shown.
     $author = (int) $post->post_author;
     if ($author) $record['author'] = ['name' => get_the_author_meta('display_name', $author), 'title' => (string) get_user_meta($author, 'bl_title', true), 'avatar' => bl_author_avatar($author), 'bio' => trim((string) (get_user_meta($author, 'bl_bio', true) ?: get_the_author_meta('description', $author)))];
-    if (get_the_modified_date('Y-m-d', $post) > $record['date']) $record['updated'] = get_the_modified_date('Y-m-d', $post);
+    // An 'updated' carried in the stored record (imported seed data) does not count; only the hand-set date does.
+    unset($record['updated']);
+    if (($updated = bl_substantive_update($post)) !== '') $record['updated'] = $updated;
     $record['image'] = get_the_post_thumbnail_url($post, 'large') ?: bl_wp_image($record['image']);
     $record['image_id'] = $record['image'] && $record['image'] === get_the_post_thumbnail_url($post, 'large') ? (int) get_post_thumbnail_id($post) : 0;
     if (!$record['image']) $record['image'] = bl_asset('images/company/boblift-workshop-aerial-mobile.webp');
@@ -156,7 +183,9 @@ function bl_wp_application_record(WP_Post $post): array
     $record['date'] = get_the_date('Y-m-d', $post);
     // The list carries no rendered body (every page reads it for cards and search); the case page renders its own.
     $record['excerpt'] = $post->post_excerpt ?: wp_trim_words(wp_strip_all_tags(strip_shortcodes($post->post_content)), 35);
-    if (get_the_modified_date('Y-m-d', $post) > $record['date']) $record['updated'] = get_the_modified_date('Y-m-d', $post);
+    // An 'updated' carried in the stored record (imported seed data) does not count; only the hand-set date does.
+    unset($record['updated']);
+    if (($updated = bl_substantive_update($post)) !== '') $record['updated'] = $updated;
     // No cover chosen: the job's own scene picture, so a card is never empty.
     $record['image'] = get_the_post_thumbnail_url($post, 'large') ?: ($hub['image'] ?? bl_asset('images/app-site-prep.webp'));
     return $record;

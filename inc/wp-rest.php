@@ -36,6 +36,18 @@ add_action('init', static function (): void {
 });
 
 add_action('init', static function (): void {
+    // The "Updated" date a story or case shows (bl_substantive_update()): set only when it is really rewritten or extended.
+    foreach (['bl_news', 'bl_application'] as $type) {
+        register_post_meta($type, '_bl_substantive_update', [
+            'type' => 'string', 'single' => true, 'default' => '', 'show_in_rest' => true,
+            'description' => '实质更新日期（YYYY-MM-DD）。只有整篇改写、补了新章节/数据/表格时才填，页面显示「Updated」并写入 dateModified；加内链、改错字、改一句话不填。留空则只显示发布日期。',
+            'sanitize_callback' => 'bl_sanitize_substantive_update',
+            'auth_callback' => static fn(bool $allowed, string $key, int $postId): bool => current_user_can('edit_post', $postId),
+        ]);
+    }
+});
+
+add_action('init', static function (): void {
     // A search-result title for news and cases, separate from the H1 (the post title). The theme adds " | BOB-LIFT" unless
     // the value already ends in the brand; empty, the page uses the post title as before.
     foreach (['bl_news', 'bl_application'] as $type) {
