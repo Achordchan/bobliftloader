@@ -19,7 +19,15 @@ $saved = $sanitize([
     '<b>Bold</b> only' => '',
 ]);
 $check($saved === ['Read the <t0>full guide</t0> today<br>now' => 'Lea la <t0>guía completa</t0> hoy<br>ya', 'Skid steer loader' => 'Minicargadora compacta'], 'saved corrections keep <tN> and <br>, drop attributes, other markup and empty ones: ' . json_encode($saved, JSON_UNESCAPED_UNICODE));
-$GLOBALS['options']['bl_i18n_es_strings'] = $saved;
+// A sources line with more than 20 links keeps every placeholder, so it is still translated (it used to stop at <t19>).
+$links = []; $keyParts = [];
+for ($n = 0; $n < 25; $n++) { $links[] = '<a href="/s' . $n . '/">S' . $n . '</a>'; $keyParts[] = '<t' . $n . '>S' . $n . '</t' . $n . '>'; }
+$longKey = 'Sources: ' . implode('; ', $keyParts) . '.';
+$long = $sanitize([$longKey => 'Fuentes: ' . implode('; ', $keyParts) . '.<t250>x</t250>']);
+$check(($long[$longKey] ?? '') === 'Fuentes: ' . implode('; ', $keyParts) . '.x', 'placeholders past <t19> are kept, ones past the limit dropped: ' . json_encode($long, JSON_UNESCAPED_UNICODE));
+$GLOBALS['options']['bl_i18n_es_strings'] = $saved + [$longKey => 'Fuentes: ' . implode('; ', $keyParts) . '.'];
+$sources = bl_i18n_translate_html('<p class="bl-sources">Sources: ' . implode('; ', $links) . '.</p>', 'es');
+$check(str_contains($sources, '>Fuentes: <a href="/s0/">S0</a>;') && str_contains($sources, '<a href="/s24/">S24</a>.</p>'), 'a paragraph with 25 links is translated with every link kept: ' . substr($sources, 0, 80));
 $check(str_contains(bl_i18n_translate_html('<p>Read the <a href="/x/">full guide</a> today<br>now</p>', 'es'), '<p>Lea la <a href="/x/">guía completa</a> hoy<br>ya</p>'), 'a saved correction with a placeholder is used on the page');
 $check(bl_t('Skid steer loader', 'es') === 'Minicargadora compacta', 'a saved correction overrides the theme dictionary');
 $GLOBALS['options']['bl_languages'] = [['code' => 'en', 'name' => 'English', 'url' => '/'], ['code' => 'es', 'name' => 'Castellano', 'url' => 'https://elsewhere.test/'], ['code' => 'de', 'name' => 'Deutsch', 'url' => 'https://de.example.test/'], ['code' => 'bad code', 'name' => 'X', 'url' => '/x/']];
