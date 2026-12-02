@@ -2506,6 +2506,10 @@ return [
     'Up to US$2,500 off your order.' => 'Hasta US$2,500 de descuento en su pedido.',
     'Or pay a small deposit now and it counts double when you order.' => 'O pague ahora un pequeño anticipo que cuenta el doble cuando haga su pedido.',
     'See the offers' => 'Vea las ofertas',
+    // Top bar over every page (全站设置 → 顶部公告条, event_bar) during the year-end offers, until 31 December 2026.
+    'Year-end' => 'Fin de año',
+    'Up to US$2,500 off your order. Ends 31 December.' => 'Hasta US$2,500 de descuento. Válido hasta el 31 de diciembre.',
+    'Save up to US$2,500' => 'Ahorre hasta US$2,500',
     'Hello BOB-LIFT, I would like to use a year-end offer.' => 'Hola BOB-LIFT, me gustaría aprovechar una oferta de fin de año.',
     'These offers ended on 31 December 2026. Ask our team about your order: we reply with a quotation and the current terms.' => 'Estas ofertas terminaron el 31 de diciembre de 2026. Consulte a nuestro equipo sobre su pedido: le respondemos con una cotización y las condiciones vigentes.',
     // Product questions written for single models (FY50, FY30, FY20-4, FC10, BL-T1000-H), 2026-11-24.
