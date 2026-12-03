@@ -185,3 +185,89 @@ function bl_wp_application_route(): void
         status_header(404);
     }
 }
+
+/**
+ * An address with this site's own address pasted onto its end, as a broken link elsewhere can make of a page's address
+ * (/news/tt-payment/https://bobliftloader.com/news/tt-payment/, or with the slashes run together or percent-encoded).
+ * $home is the site's address (WordPress's home URL: scheme, host, any port and installation folder). Returns null for any
+ * other address; for this kind, the full address where the page it ends with finally answers, as $resolve finds it (one
+ * 301 straight there), else false (a plain 404). Where the site's address appears more than once, the last copy counts.
+ * $resolve takes the page's site path as visited (language folder included, installation folder taken off) and the query,
+ * and returns the site path and query where that page finally answers (after the theme's own redirects), or null.
+ */
+function bl_embedded_address_target(string $uri, string $home, callable $resolve): string|false|null
+{
+    $site = parse_url($home);
+    $host = strtolower((string) ($site['host'] ?? ''));
+    if ($host === '') return null;
+    $port = isset($site['port']) ? (int) $site['port'] : null;
+    $base = rtrim((string) ($site['path'] ?? ''), '/');
+    $path = rawurldecode((string) (parse_url('http://x' . (str_starts_with($uri, '/') ? '' : '/') . $uri, PHP_URL_PATH) ?: '/'));
+    $pattern = '~/(?:https?:/+)?(?:www\.)?' . preg_quote(preg_replace('/^www\./', '', $host), '~') . '(?::(\d+))?(?=[/?#]|$)~i';
+    if (!preg_match($pattern, $path, $first, PREG_OFFSET_CAPTURE)) return null;
+    // A percent-encoded copy brings its own query (and maybe a fragment) along once decoded: only the path part before them
+    // can name the page (a site address inside a query value is a value), and the query goes before the request's own.
+    $pasted = (string) preg_replace('~#.*$~s', '', substr($path, $first[0][1]));
+    [$pasted, $innerQuery] = array_pad(explode('?', $pasted, 2), 2, '');
+    preg_match_all($pattern, $pasted, $found, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+    $last = end($found);
+    // Only this site: its own port, or none (or the scheme's default) where the site gives none.
+    $portGiven = isset($last[1]) && $last[1][1] !== -1 ? (int) $last[1][0] : null;
+    if ($port !== null ? $portGiven !== $port : $portGiven !== null && !in_array($portGiven, [80, 443], true)) return null;
+    $inner = substr($pasted, $last[0][1] + strlen($last[0][0]));
+    $inner = (string) preg_replace('~/{2,}~', '/', '/' . $inner);
+    // The pasted address names the installation folder; the theme's paths start below it.
+    if ($base !== '') {
+        if ($inner !== $base && $inner !== $base . '/' && !str_starts_with($inner, $base . '/')) return false;
+        $inner = substr($inner, strlen($base)) ?: '/';
+    }
+    $query = implode('&', array_filter([$innerQuery, (string) parse_url('http://x/' . ltrim($uri, '/'), PHP_URL_QUERY)], 'strlen'));
+    $final = $resolve(bl_i18n_normalize_path($inner), $query);
+    if ($final === null) return false;
+    return ($site['scheme'] ?? 'https') . '://' . $site['host'] . ($port !== null ? ':' . $port : '') . $base . $final;
+}
+
+/**
+ * Where a page at this path as visited (a language folder, then the English page it translates) finally answers, with the
+ * query, or null when there is none. /products/ without a search goes on to the loaders, as index.php sends it.
+ */
+function bl_page_final_address(string $path, string $query = ''): ?string
+{
+    $lang = 'en';
+    foreach (array_keys(BL_I18N_LANGUAGES) as $code) {
+        if ($code !== 'en' && ($path === '/' . $code . '/' || str_starts_with($path, '/' . $code . '/'))) {
+            $lang = $code;
+            $path = substr($path, strlen($code) + 1);
+            break;
+        }
+    }
+    $route = bl_resolve_route($path);
+    if ($route['status'] !== 200 || !bl_has_language($route['path'], $lang)) return null;
+    parse_str($query, $params);
+    if ($route['type'] === 'products' && $route['category'] === '' && trim(is_string($params['q'] ?? null) ? $params['q'] : '') === '') {
+        // Where the language has /products/ but not the loaders' page, that page would 404: answer 404 straight away instead.
+        return bl_has_language('/products/skid-steer-loaders/', $lang) ? bl_lang_path('/products/skid-steer-loaders/', $lang) : null;
+    }
+    return bl_lang_path($route['path'], $lang) . ($query !== '' ? '?' . $query : '');
+}
+
+/**
+ * Search Console found two such addresses (2026-11, "Redirect error"): WordPress answered them with a guess of its own, which
+ * could take more than one hop or land on a 404. They now go to the page they end with in one 301, or answer 404 directly.
+ */
+function bl_embedded_address_redirect(): void
+{
+    if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) return;
+    $uri = (string) ($GLOBALS['bl_i18n_original_uri'] ?? $_SERVER['REQUEST_URI'] ?? '/');
+    $path = (string) parse_url($uri, PHP_URL_PATH);
+    $base = bl_i18n_base();
+    if ($base !== '' && str_starts_with($path, $base . '/')) $path = substr($path, strlen($base));
+    if (preg_match('~^/(wp-|xmlrpc)~', $path)) return;
+    $target = bl_embedded_address_target($uri, home_url('/'), 'bl_page_final_address');
+    if ($target === null) return;
+    remove_action('template_redirect', 'redirect_canonical');
+    remove_action('template_redirect', 'wp_old_slug_redirect');
+    if ($target === false) return; // no page by that address: the theme answers 404 (bl_resolve_route)
+    wp_redirect($target, 301, 'BOB-LIFT');
+    exit;
+}
