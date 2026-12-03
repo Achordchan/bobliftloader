@@ -14,6 +14,11 @@ defined('ABSPATH') || exit;
  *       own HTML block, and a snippet inside a nested block (group, columns) is refused.
  *   {"at": snippet, "html": " Our <a href=…>guide</a> …"}  adds the HTML right after the snippet, inside its paragraph
  *       (an extra sentence at the end of a paragraph). The snippet must not end inside a tag.
+ *   {"replace": snippet, "html": text}  swaps the snippet itself for the HTML (a figure or a phrase that went out of date).
+ *       Neither end of the snippet may sit inside a tag. When the snippet is gone and the HTML occurs exactly once, the
+ *       item counts as already done, so a retry is safe; use a snippet long enough to be unique before and after. HTML
+ *       that still contains the snippet is refused, and so is any swap whose result still holds the snippet or holds the
+ *       new text more than once, since a retry could not tell it was already applied.
  *   The snippet is matched against the raw body (straight quotes, &amp; as stored) and must occur exactly once. An item
  *   whose HTML is already in place is skipped, so the same request can be sent twice. If the item cannot be placed the
  *   whole request is refused before anything is saved. A request that also sends "content" is refused.
@@ -41,15 +46,16 @@ const BL_CONTENT_INSERT_BLOCKS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre'
 function bl_content_insert_apply(string $content, $items): string
 {
     if (is_array($items) && $items !== [] && !array_is_list($items)) $items = [$items];
-    if (!is_array($items) || $items === []) throw new InvalidArgumentException('bl_content_insert needs an item {"after"|"at": snippet, "html": html}.');
+    if (!is_array($items) || $items === []) throw new InvalidArgumentException('bl_content_insert needs an item {"after"|"at"|"replace": snippet, "html": html}.');
     // One item per request: two insertions can resolve to the same place and land in reverse order, and a retry could
     // then not recognise them. Several links go in as several requests (each a few hundred bytes).
     if (count($items) !== 1) throw new InvalidArgumentException('bl_content_insert takes one item per request; send the others as separate requests.');
     foreach ($items as $n => $item) {
         $label = 'Item ' . ((int) $n + 1) . ': ';
         if (!is_array($item)) throw new InvalidArgumentException($label . 'not an object.');
-        $mode = isset($item['after']) ? 'after' : (isset($item['at']) ? 'at' : '');
-        if ($mode === '' || (isset($item['after']) && isset($item['at']))) throw new InvalidArgumentException($label . 'send exactly one of "after" or "at".');
+        $modes = array_values(array_filter(['after', 'at', 'replace'], static fn($key) => isset($item[$key])));
+        if (count($modes) !== 1) throw new InvalidArgumentException($label . 'send exactly one of "after", "at" or "replace".');
+        $mode = $modes[0];
         $snippet = $item[$mode];
         $html = $item['html'] ?? null;
         if (!is_string($snippet) || trim($snippet) === '') throw new InvalidArgumentException($label . '"' . $mode . '" must be a non-empty string.');
@@ -58,6 +64,10 @@ function bl_content_insert_apply(string $content, $items): string
         // retry; the wrapper, when one is needed, is added here.
         if (str_contains($html, '<!--')) throw new InvalidArgumentException($label . '"html" must not contain HTML or block comments; send plain HTML.');
         $count = substr_count($content, $snippet);
+        if ($mode === 'replace') {
+            $content = bl_content_insert_replace($content, $snippet, $html, $count, $label);
+            continue;
+        }
         if ($count === 1) {
             $content = bl_content_insert_place($content, $mode, $snippet, $html, $label);
             continue;
@@ -78,6 +88,24 @@ function bl_content_insert_apply(string $content, $items): string
         throw new InvalidArgumentException($label . 'the snippet occurs ' . $count . ' times in the stored body; it must occur exactly once (match the raw HTML: straight quotes, &amp;, no text across a tag).');
     }
     return $content;
+}
+
+/** Swaps a snippet that occurs once for the HTML; a body where only the HTML remains, once, is taken as already done. */
+function bl_content_insert_replace(string $content, string $snippet, string $html, int $count, string $label): string
+{
+    // When the new text still holds the snippet, a retry would find the snippet again and apply the edit twice
+    // (26 → 126 → 1126); such an item cannot be told apart from a first try, so it is refused. Widen the snippet.
+    if (str_contains($html, $snippet)) throw new InvalidArgumentException($label . '"html" contains the "replace" snippet, so a retry would apply it twice; send a wider snippet.');
+    if ($count === 0 && substr_count($content, $html) === 1) return $content;
+    if ($count !== 1) throw new InvalidArgumentException($label . 'the snippet occurs ' . $count . ' times in the stored body; it must occur exactly once (match the raw HTML: straight quotes, &amp;, no text across a tag).');
+    $start = strpos($content, $snippet);
+    $end = $start + strlen($snippet);
+    if (bl_content_insert_inside_tag($content, $start) || bl_content_insert_inside_tag($content, $end)) throw new InvalidArgumentException($label . 'the snippet starts or ends inside a tag.');
+    $result = substr($content, 0, $start) . $html . substr($content, $end);
+    // A retry is recognised by "snippet gone, new text once", so only a result in that state is accepted: the swap must
+    // not recreate the snippet across its edges (very very old → very old) or repeat text already in the body.
+    if (substr_count($result, $snippet) !== 0 || substr_count($result, $html) !== 1) throw new InvalidArgumentException($label . 'after the swap the snippet would still occur or the new text would occur more than once, so a retry could not be recognised; send a wider snippet or wider new text.');
+    return $result;
 }
 
 /** Places one item whose snippet occurs once; returns the body unchanged when the item is already in place. */
@@ -273,7 +301,7 @@ add_action('rest_api_init', static function (): void {
         // so it is part of the request's one save; nothing is left to do once that save is done.
         'update_callback' => static fn($value, WP_Post $post) => true,
         'schema' => [
-            'description' => '只写：{"after": 原文片段, "html": "<p>…</p>"} 在片段所在段落/标题（或最外层列表、表格、figure）之后加一段；{"at": 原文片段, "html": " 一句话…"} 紧接片段插入（段末加一句）。片段按原始 HTML 匹配，全文只能出现一次。每次只发一项；已插入的会跳过。',
+            'description' => '只写：{"after": 原文片段, "html": "<p>…</p>"} 在片段所在段落/标题（或最外层列表、表格、figure）之后加一段；{"at": 原文片段, "html": " 一句话…"} 紧接片段插入（段末加一句）；{"replace": 原文片段, "html": 新文字} 把片段本身换掉（改过时的数字或短语）。片段按原始 HTML 匹配，全文只能出现一次。每次只发一项；已插入的会跳过。',
             'type' => ['object', 'array'],
             'context' => ['edit'],
         ],
