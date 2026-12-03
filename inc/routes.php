@@ -188,24 +188,40 @@ function bl_wp_application_route(): void
 
 /**
  * An address with this site's own address pasted onto its end, as a broken link elsewhere can make of a page's address
- * (/news/tt-payment/https://bobliftloader.com/news/tt-payment/, or with the slashes run together or percent-encoded). Returns
- * null for any other address; for this kind, the path and query of the page it ends with as $resolve finds it (one 301
- * straight there), else false (a plain 404). Where the site's address appears more than once, the last copy counts.
- * $resolve takes the page's path as visited (language folder included) and the query, and returns the address where that
- * page finally answers (after the theme's own redirects) or null when there is no such page.
+ * (/news/tt-payment/https://bobliftloader.com/news/tt-payment/, or with the slashes run together or percent-encoded).
+ * $home is the site's address (WordPress's home URL: scheme, host, any port and installation folder). Returns null for any
+ * other address; for this kind, the full address where the page it ends with finally answers, as $resolve finds it (one
+ * 301 straight there), else false (a plain 404). Where the site's address appears more than once, the last copy counts.
+ * $resolve takes the page's site path as visited (language folder included, installation folder taken off) and the query,
+ * and returns the site path and query where that page finally answers (after the theme's own redirects), or null.
  */
-function bl_embedded_address_target(string $uri, string $host, callable $resolve): string|false|null
+function bl_embedded_address_target(string $uri, string $home, callable $resolve): string|false|null
 {
+    $site = parse_url($home);
+    $host = strtolower((string) ($site['host'] ?? ''));
+    if ($host === '') return null;
+    $port = isset($site['port']) ? (int) $site['port'] : null;
+    $base = rtrim((string) ($site['path'] ?? ''), '/');
     $path = rawurldecode((string) (parse_url('http://x' . (str_starts_with($uri, '/') ? '' : '/') . $uri, PHP_URL_PATH) ?: '/'));
-    $host = preg_replace('/^www\./i', '', $host);
-    if ($host === '' || !preg_match_all('~/(?:https?:/+)?(?:www\.)?' . preg_quote($host, '~') . '(?=/|$)~i', $path, $found, PREG_OFFSET_CAPTURE)) return null;
-    [$text, $offset] = end($found[0]);
+    $pattern = '~/(?:https?:/+)?(?:www\.)?' . preg_quote(preg_replace('/^www\./', '', $host), '~') . '(?::(\d+))?(?=[/?#]|$)~i';
+    if (!preg_match_all($pattern, $path, $found, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) return null;
+    $last = end($found);
+    // Only this site: its own port, or none (or the scheme's default) where the site gives none.
+    $pasted = isset($last[1]) && $last[1][1] !== -1 ? (int) $last[1][0] : null;
+    if ($port !== null ? $pasted !== $port : $pasted !== null && !in_array($pasted, [80, 443], true)) return null;
     // A percent-encoded copy brings its own query (and maybe a fragment) along once decoded; it goes before the request's own.
-    $inner = (string) preg_replace('~#.*$~s', '', substr($path, $offset + strlen($text)));
+    $inner = (string) preg_replace('~#.*$~s', '', substr($path, $last[0][1] + strlen($last[0][0])));
     [$inner, $innerQuery] = array_pad(explode('?', $inner, 2), 2, '');
     $inner = (string) preg_replace('~/{2,}~', '/', '/' . $inner);
+    // The pasted address names the installation folder; the theme's paths start below it.
+    if ($base !== '') {
+        if ($inner !== $base && $inner !== $base . '/' && !str_starts_with($inner, $base . '/')) return false;
+        $inner = substr($inner, strlen($base)) ?: '/';
+    }
     $query = implode('&', array_filter([$innerQuery, (string) parse_url('http://x/' . ltrim($uri, '/'), PHP_URL_QUERY)], 'strlen'));
-    return $resolve(bl_i18n_normalize_path($inner), $query) ?? false;
+    $final = $resolve(bl_i18n_normalize_path($inner), $query);
+    if ($final === null) return false;
+    return ($site['scheme'] ?? 'https') . '://' . $site['host'] . ($port !== null ? ':' . $port : '') . $base . $final;
 }
 
 /**
@@ -237,15 +253,15 @@ function bl_embedded_address_redirect(): void
 {
     if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) return;
     $uri = (string) ($GLOBALS['bl_i18n_original_uri'] ?? $_SERVER['REQUEST_URI'] ?? '/');
-    if (preg_match('~^/(wp-|xmlrpc)~', (string) parse_url($uri, PHP_URL_PATH))) return;
-    $home = home_url('/');
-    $target = bl_embedded_address_target($uri, (string) parse_url($home, PHP_URL_HOST), 'bl_page_final_address');
+    $path = (string) parse_url($uri, PHP_URL_PATH);
+    $base = bl_i18n_base();
+    if ($base !== '' && str_starts_with($path, $base . '/')) $path = substr($path, strlen($base));
+    if (preg_match('~^/(wp-|xmlrpc)~', $path)) return;
+    $target = bl_embedded_address_target($uri, home_url('/'), 'bl_page_final_address');
     if ($target === null) return;
     remove_action('template_redirect', 'redirect_canonical');
     remove_action('template_redirect', 'wp_old_slug_redirect');
     if ($target === false) return; // no page by that address: the theme answers 404 (bl_resolve_route)
-    $port = parse_url($home, PHP_URL_PORT);
-    $origin = (string) parse_url($home, PHP_URL_SCHEME) . '://' . (string) parse_url($home, PHP_URL_HOST) . ($port ? ':' . $port : '');
-    wp_redirect($origin . $target, 301, 'BOB-LIFT');
+    wp_redirect($target, 301, 'BOB-LIFT');
     exit;
 }
