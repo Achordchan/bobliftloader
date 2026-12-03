@@ -9,7 +9,7 @@ $failures = [];
 $check = static function (bool $ok, string $message) use (&$failures): void { if (!$ok) $failures[] = $message; };
 
 $pages = ['/news/tt-payment/', '/es/news/mini-dump-truck/', '/', '/es/', '/sitemap.html', '/products/mini-dumpers/'];
-$exists = static fn(string $path): bool => in_array($path, $pages, true);
+$exists = static fn(string $path, string $query): ?string => in_array($path, $pages, true) ? $path . ($query !== '' ? '?' . $query : '') : null;
 $host = 'bobliftloader.com';
 $target = static fn(string $uri) => bl_embedded_address_target($uri, $host, $exists);
 
@@ -38,13 +38,21 @@ foreach (['/news/tt-payment/', '/', '/es/news/mini-dump-truck/', '/news/bobliftl
 }
 $check(bl_embedded_address_target('/news/x/https://bobliftloader.com/news/x/', '', $exists) === null, 'no host, no match');
 
-// The page check: a language folder, then the English page it translates (the theme's own content, outside WordPress).
-$check(bl_page_exists('/') && bl_page_exists('/about/') && bl_page_exists('/products/mini-dumpers/'), 'pages in English');
-$check(!bl_page_exists('/dumpers/') && !bl_page_exists('/news/no-such-story/'), 'missing pages');
+// Where the page finally answers: a language folder, then the English page it translates (the theme's own content).
+$check(bl_page_final_address('/') === '/' && bl_page_final_address('/about/') === '/about/' && bl_page_final_address('/products/mini-dumpers/') === '/products/mini-dumpers/', 'pages in English');
+$check(bl_page_final_address('/dumpers/') === null && bl_page_final_address('/news/no-such-story/') === null, 'missing pages');
 $story = bl_articles()[0]['slug'] ?? '';
-$check($story !== '' && bl_page_exists('/news/' . $story . '/'), 'a story');
-$check(bl_page_exists('/es/') && bl_page_exists('/es/products/mini-dumpers/'), 'pages in Spanish');
-$check(!bl_page_exists('/es/privacy/') || bl_has_language('/privacy/', 'es'), 'a page Spanish does not have');
+$check($story !== '' && bl_page_final_address('/news/' . $story . '/') === '/news/' . $story . '/', 'a story');
+$check(bl_page_final_address('/es/') === '/es/' && bl_page_final_address('/es/products/mini-dumpers/') === '/es/products/mini-dumpers/', 'pages in Spanish');
+$check(bl_page_final_address('/es/privacy/') === null || bl_has_language('/privacy/', 'es'), 'a page Spanish does not have');
+$check(bl_page_final_address('/about/', 'utm_source=x') === '/about/?utm_source=x', 'the query goes along');
+// /products/ goes on to the loaders (index.php) unless it carries a search, so the pasted address still takes one hop.
+$check(bl_page_final_address('/products/') === '/products/skid-steer-loaders/', '/products/ goes straight to the loaders');
+$check(bl_page_final_address('/products/', 'utm_source=x') === '/products/skid-steer-loaders/', 'without a search, other parameters do not keep it');
+$check(bl_page_final_address('/es/products/') === null, '/es/products/ is not a Spanish page (it answers 404 on the site)');
+$check(bl_page_final_address('/products/', 'q=t360') === '/products/?q=t360', 'a search stays on /products/');
+$check(bl_page_final_address('/products/', 'q[]=x') === '/products/skid-steer-loaders/', 'a malformed search is no search');
+$check(bl_embedded_address_target('/x/https://bobliftloader.com/products/', $host, 'bl_page_final_address') === '/products/skid-steer-loaders/', 'the pasted /products/ in one hop');
 
 if ($failures) { fwrite(STDERR, implode("\n", $failures) . "\n"); exit(1); }
 echo "embedded address: ok\n";
