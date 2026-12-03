@@ -50,6 +50,17 @@ $check(bl_content_insert_apply($attr, ['at' => 'Text here.', 'html' => ' X.']) =
 $check(str_ends_with(bl_content_insert_apply($attr, ['after' => 'Text here.', 'html' => '<p>Y.</p>']), "</p>\n<p>Y.</p>"), 'after: attribute holding ">" broke element matching');
 $check($refused(fn() => bl_content_insert_apply('<!-- note > x --><p>A.</p>', ['at' => 'x', 'html' => ' X.'])) !== '', 'a snippet inside a comment accepted');
 
+// "replace": the snippet itself is swapped; a retry finds only the new text and changes nothing; tags and repeats are refused.
+$swapped = bl_content_insert_apply($body, ['replace' => 'Buyers use several names.', 'html' => 'Buyers use 36 names.']);
+$check(str_contains($swapped, '<p>Intro with a <a href="/x/">link</a>. Buyers use 36 names.</p>') && !str_contains($swapped, 'several names'), 'replace: snippet not swapped');
+$check(bl_content_insert_apply($swapped, ['replace' => 'Buyers use several names.', 'html' => 'Buyers use 36 names.']) === $swapped, 'replace: a retry changed the body');
+$check(str_contains($refused(fn() => bl_content_insert_apply($body, ['replace' => 'skid steers', 'html' => 'loaders'])), 'occurs'), 'replace: a snippet that occurs twice accepted');
+$check(str_contains($refused(fn() => bl_content_insert_apply($body, ['replace' => 'not in the body', 'html' => 'a new phrase'])), 'occurs 0 times'), 'replace: a missing snippet accepted');
+$check($refused(fn() => bl_content_insert_apply($attr, ['replace' => '500 kg', 'html' => '600 kg'])) !== '', 'replace: a snippet inside an attribute accepted');
+$check($refused(fn() => bl_content_insert_apply($body, ['replace' => 'End.', 'at' => 'End.', 'html' => 'x'])) !== '', 'replace: two modes in one item accepted');
+$check($refused(fn() => bl_content_insert_apply($body, ['replace' => 'End.', 'html' => 'End.'])) !== '', 'replace: a no-op item accepted');
+$check($refused(fn() => bl_content_insert_apply($body, ['replace' => 'End.', 'html' => '<!-- x --> End.'])) !== '', 'replace: a comment in the HTML accepted');
+
 // A snippet given as a whole top-level element is placed after that element.
 $check(bl_content_insert_apply($body, ['after' => '<p>End.</p>', 'html' => $para]) === $body . "\n" . $block, 'after: a whole "<p>…</p>" snippet was not placed');
 
