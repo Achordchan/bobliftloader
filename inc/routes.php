@@ -241,7 +241,10 @@ function bl_page_final_address(string $path, string $query = ''): ?string
     $route = bl_resolve_route($path);
     if ($route['status'] !== 200 || !bl_has_language($route['path'], $lang)) return null;
     parse_str($query, $params);
-    if ($route['type'] === 'products' && $route['category'] === '' && trim(is_string($params['q'] ?? null) ? $params['q'] : '') === '') return bl_lang_path('/products/skid-steer-loaders/', $lang);
+    if ($route['type'] === 'products' && $route['category'] === '' && trim(is_string($params['q'] ?? null) ? $params['q'] : '') === '') {
+        // Where the language has /products/ but not the loaders' page, that page would 404: answer 404 straight away instead.
+        return bl_has_language('/products/skid-steer-loaders/', $lang) ? bl_lang_path('/products/skid-steer-loaders/', $lang) : null;
+    }
     return bl_lang_path($route['path'], $lang) . ($query !== '' ? '?' . $query : '');
 }
 
