@@ -68,6 +68,8 @@ add_action('init', 'bl_register_content_types');
 // A redirect to a page that language does not have yet is dropped, so the theme answers 404 (inc/routes.php).
 add_filter('redirect_canonical', 'bl_i18n_redirect', 99);
 add_filter('old_slug_redirect_url', 'bl_i18n_redirect', 99);
+// This site's address pasted onto the end of a page's (a broken link elsewhere): one 301 to that page, or 404 (inc/routes.php).
+add_action('parse_request', 'bl_embedded_address_redirect', 0);
 add_action('template_redirect', 'bl_wp_application_route', 0);
 add_action('template_redirect', 'bl_wp_sitemap_page', 0);
 add_action('template_redirect', 'bl_wp_promo_page', 0);

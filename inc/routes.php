@@ -185,3 +185,58 @@ function bl_wp_application_route(): void
         status_header(404);
     }
 }
+
+/**
+ * An address with this site's own address pasted onto its end, as a broken link elsewhere can make of a page's address
+ * (/news/tt-payment/https://bobliftloader.com/news/tt-payment/, or with the slashes run together or percent-encoded). Returns
+ * null for any other address; for this kind, the path and query of the page it ends with when $exists says that page is
+ * there (one 301 straight to it), else false (a plain 404). Where the site's address appears more than once, the last
+ * copy counts. $exists takes the page's path as visited, language folder included.
+ */
+function bl_embedded_address_target(string $uri, string $host, callable $exists): string|false|null
+{
+    $path = rawurldecode((string) (parse_url('http://x' . (str_starts_with($uri, '/') ? '' : '/') . $uri, PHP_URL_PATH) ?: '/'));
+    $host = preg_replace('/^www\./i', '', $host);
+    if ($host === '' || !preg_match_all('~/(?:https?:/+)?(?:www\.)?' . preg_quote($host, '~') . '(?=/|$)~i', $path, $found, PREG_OFFSET_CAPTURE)) return null;
+    [$text, $offset] = end($found[0]);
+    $inner = (string) preg_replace('~/{2,}~', '/', '/' . substr($path, $offset + strlen($text)));
+    $inner = bl_i18n_normalize_path($inner);
+    if (!$exists($inner)) return false;
+    $query = (string) parse_url('http://x/' . ltrim($uri, '/'), PHP_URL_QUERY);
+    return $inner . ($query !== '' ? '?' . $query : '');
+}
+
+/** Whether a page is there at this path as visited (a language folder, then the English page it translates). */
+function bl_page_exists(string $path): bool
+{
+    $lang = 'en';
+    foreach (array_keys(BL_I18N_LANGUAGES) as $code) {
+        if ($code !== 'en' && ($path === '/' . $code . '/' || str_starts_with($path, '/' . $code . '/'))) {
+            $lang = $code;
+            $path = substr($path, strlen($code) + 1);
+            break;
+        }
+    }
+    $route = bl_resolve_route($path);
+    return $route['status'] === 200 && bl_has_language($route['path'], $lang);
+}
+
+/**
+ * Search Console found two such addresses (2026-11, "Redirect error"): WordPress answered them with a guess of its own, which
+ * could take more than one hop or land on a 404. They now go to the page they end with in one 301, or answer 404 directly.
+ */
+function bl_embedded_address_redirect(): void
+{
+    if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) return;
+    $uri = (string) ($GLOBALS['bl_i18n_original_uri'] ?? $_SERVER['REQUEST_URI'] ?? '/');
+    if (preg_match('~^/(wp-|xmlrpc)~', (string) parse_url($uri, PHP_URL_PATH))) return;
+    $home = home_url('/');
+    $target = bl_embedded_address_target($uri, (string) parse_url($home, PHP_URL_HOST), 'bl_page_exists');
+    if ($target === null) return;
+    remove_action('template_redirect', 'redirect_canonical');
+    remove_action('template_redirect', 'wp_old_slug_redirect');
+    if ($target === false) return; // no page by that address: the theme answers 404 (bl_resolve_route)
+    $origin = (string) parse_url($home, PHP_URL_SCHEME) . '://' . (string) parse_url($home, PHP_URL_HOST);
+    wp_redirect($origin . $target, 301, 'BOB-LIFT');
+    exit;
+}
