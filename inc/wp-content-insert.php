@@ -16,7 +16,8 @@ defined('ABSPATH') || exit;
  *       (an extra sentence at the end of a paragraph). The snippet must not end inside a tag.
  *   {"replace": snippet, "html": text}  swaps the snippet itself for the HTML (a figure or a phrase that went out of date).
  *       Neither end of the snippet may sit inside a tag. When the snippet is gone and the HTML occurs exactly once, the
- *       item counts as already done, so a retry is safe; use a snippet long enough to be unique before and after.
+ *       item counts as already done, so a retry is safe; use a snippet long enough to be unique before and after. HTML
+ *       that still contains the snippet is refused, since a retry could not tell it was already applied.
  *   The snippet is matched against the raw body (straight quotes, &amp; as stored) and must occur exactly once. An item
  *   whose HTML is already in place is skipped, so the same request can be sent twice. If the item cannot be placed the
  *   whole request is refused before anything is saved. A request that also sends "content" is refused.
@@ -91,8 +92,10 @@ function bl_content_insert_apply(string $content, $items): string
 /** Swaps a snippet that occurs once for the HTML; a body where only the HTML remains, once, is taken as already done. */
 function bl_content_insert_replace(string $content, string $snippet, string $html, int $count, string $label): string
 {
-    if ($snippet === $html) throw new InvalidArgumentException($label . '"replace" and "html" are the same.');
-    if ($count === 0 && substr_count($content, $html) === 1 && !str_contains($html, $snippet)) return $content;
+    // When the new text still holds the snippet, a retry would find the snippet again and apply the edit twice
+    // (26 → 126 → 1126); such an item cannot be told apart from a first try, so it is refused. Widen the snippet.
+    if (str_contains($html, $snippet)) throw new InvalidArgumentException($label . '"html" contains the "replace" snippet, so a retry would apply it twice; send a wider snippet.');
+    if ($count === 0 && substr_count($content, $html) === 1) return $content;
     if ($count !== 1) throw new InvalidArgumentException($label . 'the snippet occurs ' . $count . ' times in the stored body; it must occur exactly once (match the raw HTML: straight quotes, &amp;, no text across a tag).');
     $start = strpos($content, $snippet);
     $end = $start + strlen($snippet);

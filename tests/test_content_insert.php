@@ -59,6 +59,8 @@ $check(str_contains($refused(fn() => bl_content_insert_apply($body, ['replace' =
 $check($refused(fn() => bl_content_insert_apply($attr, ['replace' => '500 kg', 'html' => '600 kg'])) !== '', 'replace: a snippet inside an attribute accepted');
 $check($refused(fn() => bl_content_insert_apply($body, ['replace' => 'End.', 'at' => 'End.', 'html' => 'x'])) !== '', 'replace: two modes in one item accepted');
 $check($refused(fn() => bl_content_insert_apply($body, ['replace' => 'End.', 'html' => 'End.'])) !== '', 'replace: a no-op item accepted');
+$check(str_contains($refused(fn() => bl_content_insert_apply('<p>26 tools</p>', ['replace' => '26', 'html' => '126'])), 'twice'), 'replace: HTML holding the snippet accepted (a retry would give 1126)');
+$check(bl_content_insert_apply('<p>26 tools</p>', ['replace' => '26 tools', 'html' => '36 tools']) === '<p>36 tools</p>', 'replace: a widened snippet was not swapped');
 $check($refused(fn() => bl_content_insert_apply($body, ['replace' => 'End.', 'html' => '<!-- x --> End.'])) !== '', 'replace: a comment in the HTML accepted');
 
 // A snippet given as a whole top-level element is placed after that element.
