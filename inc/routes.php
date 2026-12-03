@@ -200,8 +200,11 @@ function bl_embedded_address_target(string $uri, string $host, callable $resolve
     $host = preg_replace('/^www\./i', '', $host);
     if ($host === '' || !preg_match_all('~/(?:https?:/+)?(?:www\.)?' . preg_quote($host, '~') . '(?=/|$)~i', $path, $found, PREG_OFFSET_CAPTURE)) return null;
     [$text, $offset] = end($found[0]);
-    $inner = (string) preg_replace('~/{2,}~', '/', '/' . substr($path, $offset + strlen($text)));
-    $query = (string) parse_url('http://x/' . ltrim($uri, '/'), PHP_URL_QUERY);
+    // A percent-encoded copy brings its own query (and maybe a fragment) along once decoded; it goes before the request's own.
+    $inner = (string) preg_replace('~#.*$~s', '', substr($path, $offset + strlen($text)));
+    [$inner, $innerQuery] = array_pad(explode('?', $inner, 2), 2, '');
+    $inner = (string) preg_replace('~/{2,}~', '/', '/' . $inner);
+    $query = implode('&', array_filter([$innerQuery, (string) parse_url('http://x/' . ltrim($uri, '/'), PHP_URL_QUERY)], 'strlen'));
     return $resolve(bl_i18n_normalize_path($inner), $query) ?? false;
 }
 

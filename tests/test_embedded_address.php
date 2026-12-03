@@ -26,6 +26,8 @@ foreach ([
     '/products/https://BOBLIFTLOADER.COM//news//tt-payment/',
 ] as $uri) $check($target($uri) === '/news/tt-payment/', "one hop to the story from $uri: " . var_export($target($uri), true));
 $check($target('/news/tt-payment/https://bobliftloader.com/news/tt-payment/?utm_source=x') === '/news/tt-payment/?utm_source=x', 'the query goes along');
+$check($target('/news/tt-payment/https%3A%2F%2Fbobliftloader.com%2Fnews%2Ftt-payment%2F%3Fa%3D1%23top?b=2') === '/news/tt-payment/?a=1&b=2', 'an encoded copy keeps its own query, before the request\'s, and drops its fragment');
+$check(bl_embedded_address_target('/about/https%3A%2F%2Fbobliftloader.com%2Fproducts%2F%3Fq%3Dloader', $host, 'bl_page_final_address') === '/products/?q=loader', 'an encoded search stays a search');
 $check($target('/about/https://bobliftloader.com') === '/', 'the bare site address is the home page');
 $check($target('/es/https://bobliftloader.com/es') === '/es/', 'the Spanish home page');
 $check($target('/x/https://bobliftloader.com/sitemap.html') === '/sitemap.html', 'the address with a file ending keeps it');
