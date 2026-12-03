@@ -714,5 +714,36 @@ function bl_home_hero_images(string $group = 'hero'): array
     return $wide && $narrow ? ['wide' => $wide, 'narrow' => $narrow, 'portrait' => $portrait] : [];
 }
 
+/**
+ * The bauma CHINA 2026 recap: the home hero's first slide until 31 December 2026 (Shanghai time), linking to the show story.
+ * From 1 January 2027 it returns null and the hero is the two family slides again. Photographs from stand H.03.
+ */
+function bl_home_recap_slide(?string $today = null): ?array
+{
+    $today = new DateTimeImmutable($today ?? 'now', new DateTimeZone('Asia/Shanghai'));
+    if ($today->format('Y-m-d') > '2026-12-31') return null;
+    $files = ['wide' => 'images/hero-bauma-2k.webp', 'narrow' => 'images/hero-bauma-mobile.webp', 'portrait' => 'images/hero-bauma-mobile-portrait.webp'];
+    foreach ($files as $file) if (!is_file(dirname(__DIR__) . '/assets/' . $file)) return null;
+    // The slide's button leads to the show story, so it stays out wherever that story is not published.
+    if (bl_is_wordpress()) {
+        $story = get_page_by_path('bauma-china-2026', OBJECT, 'bl_news');
+        if (!$story instanceof WP_Post || $story->post_status !== 'publish' || $story->post_password !== '') return null;
+    } elseif (!bl_find_record(bl_read_data('news'), 'bauma-china-2026')) {
+        return null;
+    }
+    return [
+        'key' => 'recap',
+        'images' => array_map('bl_asset', $files),
+        'url' => bl_url('/news/bauma-china-2026/'),
+        'eyebrow' => 'BAUMA CHINA 2026. STAND H.03.',
+        'title' => "SHOW\nRECAP.",
+        'button' => 'Watch the recap',
+        'link' => 'Talk to our team',
+        'alt' => 'BOB-LIFT wheeled stand-on mini skid steer with a bucket on stand H.03 at bauma CHINA 2026',
+        'tab' => 'Show recap',
+        'tab_short' => 'Recap',
+    ];
+}
+
 /** The media query under which a hero slide shows its phone slice; see bl_home_hero_images(). */
 const BL_HERO_PORTRAIT_MEDIA = '(max-width: 480px) and (min-height: 501px)'; // shorter screens get the sideways-phone hero (responsive.css)

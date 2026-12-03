@@ -13,6 +13,10 @@ foreach (['loader' => ['hero', '/products/skid-steer-loaders/'], 'dumper' => ['h
     if (!$images) continue;
     $heroSlides[] = ['key' => $key, 'images' => $images, 'url' => bl_url($path)] + $content[$group];
 }
+// While it runs (bl_home_recap_slide), the bauma CHINA 2026 recap comes first. The page's h1 stays on the loader slide.
+if ($recap = bl_home_recap_slide()) array_unshift($heroSlides, $recap);
+// Three tabs do not fit a phone's width with the full names, so the switch then shows short ones there (responsive.css).
+$heroShort = ['loader' => 'Skid steers', 'dumper' => 'Dumpers'];
 $approach = $content['approach'];
 $supportBlock = $content['support'];
 $approachImage = bl_content_image($approach['image'], ['src' => bl_asset('images/about/people-1600.webp'), 'srcset' => bl_asset('images/about/people-900.webp') . ' 900w, ' . bl_asset('images/about/people-1600.webp') . ' 1600w, ' . bl_asset('images/about/people-2560.webp') . ' 2560w', 'width' => 2560, 'height' => 1707]);
@@ -37,7 +41,7 @@ foreach (['loader' => 'skid-steer-loaders', 'dumper' => 'mini-dumpers'] as $key 
       <?php foreach ($heroSlides as $i => $slide): ?>
       <div class="bl-hero-slide<?= $i === 0 ? ' bl-active' : '' ?>" id="hero-slide-<?= $slide['key'] ?>" data-hero-slide<?= $i === 0 ? '' : ' hidden' ?>>
         <p class="bl-eyebrow bl-hero-eyebrow"><span class="bl-status-dot"></span> <?= bl_escape($slide['eyebrow']) ?></p>
-        <?php if ($i === 0): ?><h1 id="hero-title" class="bl-hero-title"><?= bl_heading_lines($slide['title'], true) ?></h1><?php else: ?><h2 class="bl-hero-title"><?= bl_heading_lines($slide['title'], true) ?></h2><?php endif; ?>
+        <?php if ($slide['key'] === 'loader' || ($i === 0 && !array_filter($heroSlides, static fn($s) => $s['key'] === 'loader'))): ?><h1 id="hero-title" class="bl-hero-title"><?= bl_heading_lines($slide['title'], true) ?></h1><?php else: ?><h2 class="bl-hero-title"><?= bl_heading_lines($slide['title'], true) ?></h2><?php endif; ?>
         <div class="bl-hero-action"><a href="<?= bl_escape($slide['url']) ?>" class="bl-button bl-button-blue"><?= bl_escape($slide['button']) ?> <?= bl_icon('arrow-up-right') ?></a><a href="<?= bl_escape(bl_url('/contact/')) ?>" class="bl-text-link"><?= bl_escape($slide['link']) ?> <?= bl_icon('arrow-up-right') ?></a></div>
       </div>
       <?php endforeach; ?>
@@ -45,9 +49,9 @@ foreach (['loader' => 'skid-steer-loaders', 'dumper' => 'mini-dumpers'] as $key 
   </div>
   <?php if (count($heroSlides) > 1): ?>
   <div class="bl-hero-switch-row bl-shell" data-hero-switch hidden>
-    <div class="bl-hero-switch" role="group" aria-label="Featured equipment">
+    <div class="bl-hero-switch<?= count($heroSlides) > 2 ? ' bl-hero-switch-many' : '' ?>" role="group" aria-label="Featured equipment">
       <?php foreach ($heroSlides as $i => $slide): ?>
-      <button type="button" class="bl-hero-tab" aria-controls="hero-slide-<?= $slide['key'] ?>" aria-pressed="<?= $i === 0 ? 'true' : 'false' ?>" data-hero-tab><small><?= $equipment[$slide['key']]['index'] ?></small><span><?= bl_escape($equipment[$slide['key']]['label']) ?></span><i aria-hidden="true"></i></button>
+      <button type="button" class="bl-hero-tab" aria-controls="hero-slide-<?= $slide['key'] ?>" aria-pressed="<?= $i === 0 ? 'true' : 'false' ?>" data-hero-tab><small><?= sprintf('%02d', $i + 1) ?></small><span class="bl-hero-tab-name"><?= bl_escape($slide['tab'] ?? $equipment[$slide['key']]['label']) ?></span><span class="bl-hero-tab-short" aria-hidden="true"><?= bl_escape($slide['tab_short'] ?? $heroShort[$slide['key']] ?? '') ?></span><i aria-hidden="true"></i></button>
       <?php endforeach; ?>
       <button type="button" class="bl-hero-pause" aria-label="Pause the slideshow" data-hero-pause><?= bl_icon('pause') ?><?= bl_icon('play') ?></button>
     </div>
