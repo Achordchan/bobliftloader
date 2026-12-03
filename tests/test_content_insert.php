@@ -61,6 +61,8 @@ $check($refused(fn() => bl_content_insert_apply($body, ['replace' => 'End.', 'at
 $check($refused(fn() => bl_content_insert_apply($body, ['replace' => 'End.', 'html' => 'End.'])) !== '', 'replace: a no-op item accepted');
 $check(str_contains($refused(fn() => bl_content_insert_apply('<p>26 tools</p>', ['replace' => '26', 'html' => '126'])), 'twice'), 'replace: HTML holding the snippet accepted (a retry would give 1126)');
 $check(bl_content_insert_apply('<p>26 tools</p>', ['replace' => '26 tools', 'html' => '36 tools']) === '<p>36 tools</p>', 'replace: a widened snippet was not swapped');
+$check($refused(fn() => bl_content_insert_apply('<p>A very very old loader.</p>', ['replace' => 'very old', 'html' => 'old'])) !== '', 'replace: a swap that recreates the snippet across its edge accepted');
+$check($refused(fn() => bl_content_insert_apply('<p>36 tools here; 26 tools there.</p>', ['replace' => '26 tools', 'html' => '36 tools'])) !== '', 'replace: new text that already occurs elsewhere accepted');
 $check($refused(fn() => bl_content_insert_apply($body, ['replace' => 'End.', 'html' => '<!-- x --> End.'])) !== '', 'replace: a comment in the HTML accepted');
 
 // A snippet given as a whole top-level element is placed after that element.

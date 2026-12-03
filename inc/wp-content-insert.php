@@ -17,7 +17,8 @@ defined('ABSPATH') || exit;
  *   {"replace": snippet, "html": text}  swaps the snippet itself for the HTML (a figure or a phrase that went out of date).
  *       Neither end of the snippet may sit inside a tag. When the snippet is gone and the HTML occurs exactly once, the
  *       item counts as already done, so a retry is safe; use a snippet long enough to be unique before and after. HTML
- *       that still contains the snippet is refused, since a retry could not tell it was already applied.
+ *       that still contains the snippet is refused, and so is any swap whose result still holds the snippet or holds the
+ *       new text more than once, since a retry could not tell it was already applied.
  *   The snippet is matched against the raw body (straight quotes, &amp; as stored) and must occur exactly once. An item
  *   whose HTML is already in place is skipped, so the same request can be sent twice. If the item cannot be placed the
  *   whole request is refused before anything is saved. A request that also sends "content" is refused.
@@ -100,7 +101,11 @@ function bl_content_insert_replace(string $content, string $snippet, string $htm
     $start = strpos($content, $snippet);
     $end = $start + strlen($snippet);
     if (bl_content_insert_inside_tag($content, $start) || bl_content_insert_inside_tag($content, $end)) throw new InvalidArgumentException($label . 'the snippet starts or ends inside a tag.');
-    return substr($content, 0, $start) . $html . substr($content, $end);
+    $result = substr($content, 0, $start) . $html . substr($content, $end);
+    // A retry is recognised by "snippet gone, new text once", so only a result in that state is accepted: the swap must
+    // not recreate the snippet across its edges (very very old → very old) or repeat text already in the body.
+    if (substr_count($result, $snippet) !== 0 || substr_count($result, $html) !== 1) throw new InvalidArgumentException($label . 'after the swap the snippet would still occur or the new text would occur more than once, so a retry could not be recognised; send a wider snippet or wider new text.');
+    return $result;
 }
 
 /** Places one item whose snippet occurs once; returns the body unchanged when the item is already in place. */
