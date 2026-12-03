@@ -204,14 +204,17 @@ function bl_embedded_address_target(string $uri, string $home, callable $resolve
     $base = rtrim((string) ($site['path'] ?? ''), '/');
     $path = rawurldecode((string) (parse_url('http://x' . (str_starts_with($uri, '/') ? '' : '/') . $uri, PHP_URL_PATH) ?: '/'));
     $pattern = '~/(?:https?:/+)?(?:www\.)?' . preg_quote(preg_replace('/^www\./', '', $host), '~') . '(?::(\d+))?(?=[/?#]|$)~i';
-    if (!preg_match_all($pattern, $path, $found, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) return null;
+    if (!preg_match($pattern, $path, $first, PREG_OFFSET_CAPTURE)) return null;
+    // A percent-encoded copy brings its own query (and maybe a fragment) along once decoded: only the path part before them
+    // can name the page (a site address inside a query value is a value), and the query goes before the request's own.
+    $pasted = (string) preg_replace('~#.*$~s', '', substr($path, $first[0][1]));
+    [$pasted, $innerQuery] = array_pad(explode('?', $pasted, 2), 2, '');
+    preg_match_all($pattern, $pasted, $found, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
     $last = end($found);
     // Only this site: its own port, or none (or the scheme's default) where the site gives none.
-    $pasted = isset($last[1]) && $last[1][1] !== -1 ? (int) $last[1][0] : null;
-    if ($port !== null ? $pasted !== $port : $pasted !== null && !in_array($pasted, [80, 443], true)) return null;
-    // A percent-encoded copy brings its own query (and maybe a fragment) along once decoded; it goes before the request's own.
-    $inner = (string) preg_replace('~#.*$~s', '', substr($path, $last[0][1] + strlen($last[0][0])));
-    [$inner, $innerQuery] = array_pad(explode('?', $inner, 2), 2, '');
+    $portGiven = isset($last[1]) && $last[1][1] !== -1 ? (int) $last[1][0] : null;
+    if ($port !== null ? $portGiven !== $port : $portGiven !== null && !in_array($portGiven, [80, 443], true)) return null;
+    $inner = substr($pasted, $last[0][1] + strlen($last[0][0]));
     $inner = (string) preg_replace('~/{2,}~', '/', '/' . $inner);
     // The pasted address names the installation folder; the theme's paths start below it.
     if ($base !== '') {

@@ -33,6 +33,8 @@ foreach ([
 $check($target('/news/tt-payment/https://bobliftloader.com/news/tt-payment/?utm_source=x') === '/news/tt-payment/?utm_source=x', 'the query goes along');
 $check($target('/news/tt-payment/https%3A%2F%2Fbobliftloader.com%2Fnews%2Ftt-payment%2F%3Fa%3D1%23top?b=2') === '/news/tt-payment/?a=1&b=2', 'an encoded copy keeps its own query, before the request\'s, and drops its fragment');
 $check(bl_embedded_address_target('/about/https%3A%2F%2Fbobliftloader.com%2Fproducts%2F%3Fq%3Dloader', $home, 'bl_page_final_address') === 'https://bobliftloader.com/products/?q=loader', 'an encoded search stays a search');
+$check(bl_embedded_address_target('/x/https%3A%2F%2Fbobliftloader.com%2Fproducts%2F%3Fq%3Dhttps%3A%2F%2Fbobliftloader.com%2Fabout%2F', $home, 'bl_page_final_address') === 'https://bobliftloader.com/products/?q=https://bobliftloader.com/about/', 'a site address inside the pasted query is a value, not the page');
+$check($target('/x/https%3A%2F%2Fbobliftloader.com%2Fnews%2Ftt-payment%2F%23https%3A%2F%2Fbobliftloader.com%2Fabout%2F') === '/news/tt-payment/', 'nor inside its fragment');
 $check($target('/about/https://bobliftloader.com') === '/', 'the bare site address is the home page');
 $check($target('/es/https://bobliftloader.com/es') === '/es/', 'the Spanish home page');
 $check($target('/x/https://bobliftloader.com/sitemap.html') === '/sitemap.html', 'the address with a file ending keeps it');
