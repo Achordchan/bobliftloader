@@ -2595,6 +2595,16 @@ return [
     'Pinch to zoom. Swipe for the next picture.' => 'Pellizque la pantalla para hacer zoom. Deslice el dedo para ver la siguiente imagen.',
     'View larger' => 'Ver más grande',
     'Loading photograph…' => 'Cargando la fotografía…',
+    // Home hero: the bauma CHINA 2026 recap slide (until 31 December 2026) and the short tab names on phones.
+    'BAUMA CHINA 2026. STAND H.03.' => 'BAUMA CHINA 2026. STAND H.03.',
+    'SHOW' => 'RESUMEN',
+    'RECAP<t0>.</t0>' => 'DE FERIA<t0>.</t0>',
+    'Watch the recap' => 'Ver el resumen',
+    'BOB-LIFT wheeled stand-on mini skid steer with a bucket on stand H.03 at bauma CHINA 2026' => 'Minicargadora BOB-LIFT sobre ruedas con operador de pie y cucharón en el stand H.03 de bauma CHINA 2026',
+    'Show recap' => 'Feria',
+    'Recap' => 'Feria',
+    'Skid steers' => 'Cargadoras',
+    'Dumpers' => 'Minidumpers',
     // The page <title> and og/twitter titles are translated whole, brand suffix included.
     'Dumper Dimensions in mm and Feet: 1 to 5 Ton Sizes | BOB-LIFT' => 'Dimensiones de minidumpers en mm y pies: modelos de 1 a 5 t | BOB-LIFT',
     'How Wide Is a 1 Ton Dumper? FC10 Width, Weight and Specs | BOB-LIFT' => '¿Qué ancho tiene un minidumper de 1 t? Ancho, peso y especificaciones del FC10 | BOB-LIFT',

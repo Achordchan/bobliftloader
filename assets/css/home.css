@@ -26,6 +26,7 @@
 .bl-site .bl-hero-switch-row{position:absolute;top:0;left:0;right:0;z-index:2;display:flex;justify-content:flex-end;padding-top:clamp(18px,1.6vw,40px);pointer-events:none}
 .bl-site .bl-hero-switch{display:flex;align-items:stretch;gap:clamp(18px,1.6vw,40px);pointer-events:auto}
 .bl-site .bl-hero-tab{position:relative;display:flex;align-items:baseline;gap:10px;padding:10px 0 14px;background:none;border:0;color:#9fb6c8;font:700 var(--fs-micro)/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;cursor:pointer;transition:color .25s}
+.bl-site .bl-hero-tab-short{display:none}
 .bl-site .bl-hero-tab small{font:600 clamp(15px,.9vw,20px)/1 var(--display);letter-spacing:.02em;color:#78a1ff}
 .bl-site .bl-hero-tab[aria-pressed=true]{color:white}
 @media(hover:hover){.bl-site .bl-hero-tab:hover{color:white}}
