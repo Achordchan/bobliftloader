@@ -1625,6 +1625,7 @@ return [
     'Open navigation' => 'Abrir navegación',
     'Open or roof canopy' => 'Abierto o con techo',
     'Open or simple roof canopy' => 'Abierto o con techo sencillo',
+    'Open up compacted turf' => 'Airea el césped compactado',
     'Open, roof canopy or deluxe cab' => 'Abierto, con techo o con cabina de lujo',
     'Operating voltage' => 'Tensión de trabajo',
     'Operator' => 'Operador',
