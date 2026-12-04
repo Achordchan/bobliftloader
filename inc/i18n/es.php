@@ -1951,6 +1951,7 @@ return [
     'Soil, sand, gravel, concrete or site waste. Weight and volume both matter: a full hopper of wet soil weighs far more than one of mulch.' => 'Tierra, arena, grava, concreto o residuos de obra. Importan el peso y el volumen: una tolva llena de tierra húmeda pesa mucho más que una de mantillo.',
     'SPARE PARTS' => 'REPUESTOS',
     'Specification' => 'Especificación',
+    'Spike-aerate established turf. Needs an extra hydraulic circuit, fitted when you order the loader.' => 'Airea con púas el césped ya establecido. Necesita un circuito hidráulico adicional, que se instala al pedir la cargadora.',
     'Specification sheet <t0>BL-S390-C, save as PDF</t0>' => 'Ficha técnica <t0>BL-S390-C, guardar como PDF</t0>',
     'Specification sheet <t0>BL-S490-C, save as PDF</t0>' => 'Ficha técnica <t0>BL-S490-C, guardar como PDF</t0>',
     'Specification sheet <t0>BL-S750-H, save as PDF</t0>' => 'Ficha técnica <t0>BL-S750-H, guardar como PDF</t0>',

@@ -298,7 +298,7 @@ function bl_loaders_defaults(): array
                 $tool('leveler', 'Leveller', 'Grade and spread loose material', 'Ground & lawn'),
                 $tool('rotary-tiller', 'Rotary tiller', 'Turn soil for beds and planting', 'Ground & lawn'),
                 $tool('soil-conditioner', 'Soil conditioner', 'Prepare a seed bed in one pass', 'Ground & lawn'),
-                $tool('lawn-aerator', 'Lawn aerator', 'Open up compacted turf', 'Ground & lawn'),
+                $tool('lawn-aerator', 'Lawn aerator', 'Spike-aerate established turf. Needs an extra hydraulic circuit, fitted when you order the loader.', 'Ground & lawn'),
                 $tool('lawn-mower', 'Lawn mower', 'Mow large areas of grass', 'Ground & lawn'),
                 $tool('sweeper', 'Sweeper', 'Yards, roads and light snow', 'Sweep, snow & mix'),
                 $tool('snow-blower', 'Snow blower', 'Clear paths and drives', 'Sweep, snow & mix'),
