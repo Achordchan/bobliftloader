@@ -110,7 +110,11 @@ function bl_content_insert_remove(string $content, string $snippet, string $labe
     if (!bl_content_insert_balanced($snippet)) throw new InvalidArgumentException($label . 'the snippet must hold whole elements: every tag and block comment it opens must close inside it, and it must not close one it did not open.');
     // A removed block leaves the line break before it; drop one so the blocks around it keep their usual spacing.
     if ($end < strlen($content) && $content[$end] === "\n" && ($start === 0 || $content[$start - 1] === "\n")) $end++;
-    return substr($content, 0, $start) . substr($content, $end);
+    $result = substr($content, 0, $start) . substr($content, $end);
+    // A retry is refused because the snippet is gone, so the removal must not recreate it across its edges (very very old
+    // old → very old); otherwise a second request would take out more text.
+    if (str_contains($result, $snippet)) throw new InvalidArgumentException($label . 'removing the snippet would recreate it across its edges, so a retry would remove more; send a wider snippet.');
+    return $result;
 }
 
 /** Whether every element opened in $html closes in it, in order, and nothing closes that was not opened there. */

@@ -76,6 +76,7 @@ $check($refused(fn() => bl_content_insert_apply($body, ['remove' => '<h2>Sizes</
 $check($refused(fn() => bl_content_insert_apply($body, ['remove' => 'link">link</a>'])) !== '', 'remove: a snippet starting inside a tag accepted');
 $check($refused(fn() => bl_content_insert_apply($body, ['remove' => '<p>End.</p>', 'html' => 'x'])) !== '', 'remove: an item with html accepted');
 $check(str_contains(bl_content_insert_apply($body, ['remove' => '<h2>Sizes</h2>']), "</p>\n<ul>"), 'remove: heading not taken out with its line break');
+$check(str_contains($refused(fn() => bl_content_insert_apply('<p>Load xxyy here.</p>', ['remove' => 'xy'])), 'recreate'), 'remove: a removal that recreates the snippet accepted');
 
 // A snippet given as a whole top-level element is placed after that element.
 $check(bl_content_insert_apply($body, ['after' => '<p>End.</p>', 'html' => $para]) === $body . "\n" . $block, 'after: a whole "<p>…</p>" snippet was not placed');
