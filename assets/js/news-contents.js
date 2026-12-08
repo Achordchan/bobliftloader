@@ -16,7 +16,8 @@ export function initializeNewsContents() {
 
   if (side) {
     releaseTallContents(side);
-    const links = [...side.querySelectorAll('a[href^="#"]')];
+    // From the list itself: on a page opened at 1000px or below it has already moved into the fold-out.
+    const links = [...(side.querySelector('ol') || fold?.querySelector('ol') || side).querySelectorAll('a[href^="#"]')];
     const headings = links.map(targetOf);
     const header = document.querySelector('.bl-header');
     let frame = 0;
