@@ -33,6 +33,9 @@ $html = $render(['content_html' => '', '_bl_body_managed' => false, 'sections' =
 if (!str_contains($html, '<h2 id="third">Third</h2>') || !str_contains($html, '<h2 id="fifth">Fifth</h2>') || !str_contains($html, 'href="#fourth"')) $failures[] = 'sections with an empty heading got wrong ids';
 $html = $render(['content_html' => '<h2>One</h2><p>a</p><h2>Two</h2><p>b</p><h2>Three</h2><p>c</p>']);
 if (substr_count($html, 'data-story-contents') !== 2 || !str_contains($html, '<h2 id="two">Two</h2>') || !str_contains($html, 'href="#three"')) $failures[] = 'contents not rendered for WordPress text';
+// The list is written once (side column); the phone fold-out is an empty shell that news-contents.js fills with that list.
+if (substr_count($html, 'href="#three"') !== 1 || substr_count($html, 'href="#one"') !== 1) $failures[] = 'contents list written more than once';
+if (!preg_match('~<details class="bl-story-contents-inline" data-story-contents>\s*<summary>.*?</summary>\s*</details>~s', $html)) $failures[] = 'fold-out should be an empty shell';
 $html = $render(['content_html' => '<h2>One</h2><p>a</p><h2>Two</h2><p>b</p>']);
 if (str_contains($html, 'data-story-contents')) $failures[] = 'two headings should not make a list';
 $html = $render([]);

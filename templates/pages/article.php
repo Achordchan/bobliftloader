@@ -67,9 +67,10 @@ if ($contentHtml !== '' && $poster) {
           <?php if (!empty($event['booth'])): ?><div><dt>Booth</dt><dd><strong><?= bl_escape($event['booth']) ?></strong></dd></div><?php endif; ?>
         </dl><?php endif; ?>
       </header>
+      <?php /* The contents list is written once, in the side column below; on phones news-contents.js moves that same list into
+         this fold-out, so the page never carries two copies of it (a reader of the page's text would see the list twice). */ ?>
       <?php if ($contentItems): ?><details class="bl-story-contents-inline" data-story-contents>
         <summary><span>In this article</span><small><?= count($contentItems) ?> sections</small></summary>
-        <?= $contentsList($contentItems) ?>
       </details><?php endif; ?>
       <div class="bl-story-body">
         <?php if ($leadFigure): ?><figure class="bl-story-figure"><span class="bl-story-zoom-frame"><img<?= $coverSrcset !== '' ? ' srcset="' . bl_escape($coverSrcset) . '" sizes="(max-width: 1000px) 100vw, 70vw"' : '' ?> src="<?= bl_escape($article['image']) ?>" alt="<?= bl_escape($article['caption']) ?>" width="1500" height="900" fetchpriority="high"><?= $zoom(0, $article['image'], $article['caption'], $article['caption']) ?></span><figcaption><?= bl_escape($article['caption']) ?></figcaption></figure><?php endif; ?>

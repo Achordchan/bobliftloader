@@ -9,6 +9,7 @@ export function initializeNewsContents() {
   const side = document.querySelector('[data-story-contents-nav]');
   const fold = document.querySelector('[data-story-contents]');
   if (!side && !fold) return;
+  if (side && fold) placeContents(side, fold);
   const targetOf = (link) => {
     try { return document.getElementById(decodeURIComponent(link.hash.slice(1))); } catch { return null; }
   };
@@ -47,6 +48,24 @@ export function initializeNewsContents() {
       history.replaceState(null, '', link.hash);
     });
   }
+}
+
+/**
+ * The page carries the contents list once, in the side column. At 1000px and below the same list moves into the fold-out
+ * above the text, and back when the window widens; the container left empty is hidden (news.css hides it too, by :has).
+ */
+function placeContents(side, fold) {
+  const list = side.querySelector('ol');
+  if (!list) return;
+  const narrow = window.matchMedia('(max-width: 1000px)');
+  const place = () => {
+    const holder = narrow.matches ? fold : side;
+    if (list.parentElement !== holder) holder.append(list);
+    side.hidden = holder !== side;
+    fold.hidden = holder !== fold;
+  };
+  narrow.addEventListener?.('change', place);
+  place();
 }
 
 /**
