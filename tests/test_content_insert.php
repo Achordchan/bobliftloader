@@ -77,6 +77,11 @@ $check($refused(fn() => bl_content_insert_apply($body, ['remove' => 'link">link<
 $check($refused(fn() => bl_content_insert_apply($body, ['remove' => '<p>End.</p>', 'html' => 'x'])) !== '', 'remove: an item with html accepted');
 $check(str_contains(bl_content_insert_apply($body, ['remove' => '<h2>Sizes</h2>']), "</p>\n<ul>"), 'remove: heading not taken out with its line break');
 $check(str_contains($refused(fn() => bl_content_insert_apply('<p>Load xxyy here.</p>', ['remove' => 'xy'])), 'recreate'), 'remove: a removal that recreates the snippet accepted');
+// A ">" inside block attributes still marks the comment as a block, so half a block is refused and the whole block goes.
+$groupOpen = '<!-- wp:group {"metadata":{"name":"Capacity > 500 kg"}} -->';
+$grouped = "<p>Intro.</p>\n" . $groupOpen . "\n<div class=\"wp-block-group\"><p>Heavy.</p></div>\n<!-- /wp:group -->\n<p>Outro.</p>";
+$check($refused(fn() => bl_content_insert_apply($grouped, ['remove' => $groupOpen])) !== '', 'remove: an opening block comment with ">" in its attributes taken out alone');
+$check(bl_content_insert_apply($grouped, ['remove' => $groupOpen . "\n<div class=\"wp-block-group\"><p>Heavy.</p></div>\n<!-- /wp:group -->"]) === "<p>Intro.</p>\n<p>Outro.</p>", 'remove: a block with ">" in its attributes not taken out');
 
 // A snippet given as a whole top-level element is placed after that element.
 $check(bl_content_insert_apply($body, ['after' => '<p>End.</p>', 'html' => $para]) === $body . "\n" . $block, 'after: a whole "<p>…</p>" snippet was not placed');

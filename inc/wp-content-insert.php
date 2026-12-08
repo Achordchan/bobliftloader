@@ -126,7 +126,7 @@ function bl_content_insert_balanced(string $html): bool
     foreach ($tags as $tag) {
         if (!isset($tag[2]) || $tag[2] === '') {
             // A block comment opens or closes a block like a tag; a self-closing one (<!-- wp:x /-->) and other comments do neither.
-            if (!preg_match('~^<!--\s*(/?)wp:([a-z0-9/_-]+)(?:\s[^>]*?)?\s*(/?)-->$~i', $tag[0], $block) || $block[3] === '/') continue;
+            if (!preg_match('~^<!--\s*(/?)wp:([a-z0-9/_-]+)(?:\s(?:(?!-->).)*?)?\s*(/?)-->$~is', $tag[0], $block) || $block[3] === '/') continue;
             $name = 'wp:' . strtolower($block[2]);
             if ($block[1] === '/') {
                 if (array_pop($stack) !== $name) return false;
@@ -189,7 +189,7 @@ function bl_content_insert_place(string $content, string $mode, string $snippet,
 /** How many block comments (<!-- wp:name -->) are still open at the end of $html; self-closing ones do not count. */
 function bl_content_insert_block_depth(string $html): int
 {
-    preg_match_all('~<!--\s*(/?)wp:[a-z0-9/_-]+(?:\s[^>]*?)?\s*(/?)-->~i', $html, $comments, PREG_SET_ORDER);
+    preg_match_all('~<!--\s*(/?)wp:[a-z0-9/_-]+(?:\s(?:(?!-->).)*?)?\s*(/?)-->~is', $html, $comments, PREG_SET_ORDER);
     $depth = 0;
     foreach ($comments as $comment) {
         if ($comment[2] === '/') continue;
