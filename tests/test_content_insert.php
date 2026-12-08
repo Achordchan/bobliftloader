@@ -64,6 +64,24 @@ $check(bl_content_insert_apply('<p>26 tools</p>', ['replace' => '26 tools', 'htm
 $check($refused(fn() => bl_content_insert_apply('<p>A very very old loader.</p>', ['replace' => 'very old', 'html' => 'old'])) !== '', 'replace: a swap that recreates the snippet across its edge accepted');
 $check($refused(fn() => bl_content_insert_apply('<p>36 tools here; 26 tools there.</p>', ['replace' => '26 tools', 'html' => '36 tools'])) !== '', 'replace: new text that already occurs elsewhere accepted');
 $check($refused(fn() => bl_content_insert_apply($body, ['replace' => 'End.', 'html' => '<!-- x --> End.'])) !== '', 'replace: a comment in the HTML accepted');
+// "remove": whole elements go, with their block comments; a repeat is refused (nothing to take out), as are partial elements.
+$priceBlock = "<!-- wp:paragraph -->\n<p>We do not publish a price list.</p>\n<!-- /wp:paragraph -->";
+$removed = bl_content_insert_apply($body, ['remove' => $priceBlock]);
+$check(!str_contains($removed, 'price list') && str_contains($removed, "</ul>\n<figure>"), 'remove: block not taken out cleanly: ' . json_encode($removed));
+$check(str_contains($refused(fn() => bl_content_insert_apply($removed, ['remove' => $priceBlock])), 'occurs 0 times'), 'remove: a repeat was not refused');
+$check(bl_content_insert_apply($body, ['remove' => "<p>End.</p>"]) === substr($body, 0, -strlen("<p>End.</p>")), 'remove: last paragraph not taken out');
+$check($refused(fn() => bl_content_insert_apply($body, ['remove' => '<p>We do not publish a price list.</p>' . "\n<!-- /wp:paragraph -->"])) !== '', 'remove: an unopened block comment accepted');
+$check($refused(fn() => bl_content_insert_apply($body, ['remove' => '<li>Small-frame skid steers.</li>' . "\n</ul>"])) !== '', 'remove: a closing tag it did not open accepted');
+$check($refused(fn() => bl_content_insert_apply($body, ['remove' => '<h2>Sizes</h2>' . "\n<ul>"])) !== '', 'remove: an element left open accepted');
+$check($refused(fn() => bl_content_insert_apply($body, ['remove' => 'link">link</a>'])) !== '', 'remove: a snippet starting inside a tag accepted');
+$check($refused(fn() => bl_content_insert_apply($body, ['remove' => '<p>End.</p>', 'html' => 'x'])) !== '', 'remove: an item with html accepted');
+$check(str_contains(bl_content_insert_apply($body, ['remove' => '<h2>Sizes</h2>']), "</p>\n<ul>"), 'remove: heading not taken out with its line break');
+$check(str_contains($refused(fn() => bl_content_insert_apply('<p>Load xxyy here.</p>', ['remove' => 'xy'])), 'recreate'), 'remove: a removal that recreates the snippet accepted');
+// A ">" inside block attributes still marks the comment as a block, so half a block is refused and the whole block goes.
+$groupOpen = '<!-- wp:group {"metadata":{"name":"Capacity > 500 kg"}} -->';
+$grouped = "<p>Intro.</p>\n" . $groupOpen . "\n<div class=\"wp-block-group\"><p>Heavy.</p></div>\n<!-- /wp:group -->\n<p>Outro.</p>";
+$check($refused(fn() => bl_content_insert_apply($grouped, ['remove' => $groupOpen])) !== '', 'remove: an opening block comment with ">" in its attributes taken out alone');
+$check(bl_content_insert_apply($grouped, ['remove' => $groupOpen . "\n<div class=\"wp-block-group\"><p>Heavy.</p></div>\n<!-- /wp:group -->"]) === "<p>Intro.</p>\n<p>Outro.</p>", 'remove: a block with ">" in its attributes not taken out');
 
 // A snippet given as a whole top-level element is placed after that element.
 $check(bl_content_insert_apply($body, ['after' => '<p>End.</p>', 'html' => $para]) === $body . "\n" . $block, 'after: a whole "<p>…</p>" snippet was not placed');

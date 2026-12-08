@@ -19,6 +19,10 @@ defined('ABSPATH') || exit;
  *       item counts as already done, so a retry is safe; use a snippet long enough to be unique before and after. HTML
  *       that still contains the snippet is refused, and so is any swap whose result still holds the snippet or holds the
  *       new text more than once, since a retry could not tell it was already applied.
+ *   {"remove": snippet}  takes out whole elements, such as a paragraph that repeats the page's own contents list, with
+ *       their block comments when the snippet includes them. The snippet must start and end outside a tag, and every tag
+ *       and block comment it opens must close inside it, so the body around it stays well formed. A snippet that no
+ *       longer occurs is refused rather than taken as done (a mistyped one would otherwise pass silently); nothing changes.
  *   The snippet is matched against the raw body (straight quotes, &amp; as stored) and must occur exactly once. An item
  *   whose HTML is already in place is skipped, so the same request can be sent twice. If the item cannot be placed the
  *   whole request is refused before anything is saved. A request that also sends "content" is refused.
@@ -46,19 +50,24 @@ const BL_CONTENT_INSERT_BLOCKS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre'
 function bl_content_insert_apply(string $content, $items): string
 {
     if (is_array($items) && $items !== [] && !array_is_list($items)) $items = [$items];
-    if (!is_array($items) || $items === []) throw new InvalidArgumentException('bl_content_insert needs an item {"after"|"at"|"replace": snippet, "html": html}.');
+    if (!is_array($items) || $items === []) throw new InvalidArgumentException('bl_content_insert needs an item {"after"|"at"|"replace": snippet, "html": html} or {"remove": snippet}.');
     // One item per request: two insertions can resolve to the same place and land in reverse order, and a retry could
     // then not recognise them. Several links go in as several requests (each a few hundred bytes).
     if (count($items) !== 1) throw new InvalidArgumentException('bl_content_insert takes one item per request; send the others as separate requests.');
     foreach ($items as $n => $item) {
         $label = 'Item ' . ((int) $n + 1) . ': ';
         if (!is_array($item)) throw new InvalidArgumentException($label . 'not an object.');
-        $modes = array_values(array_filter(['after', 'at', 'replace'], static fn($key) => isset($item[$key])));
-        if (count($modes) !== 1) throw new InvalidArgumentException($label . 'send exactly one of "after", "at" or "replace".');
+        $modes = array_values(array_filter(['after', 'at', 'replace', 'remove'], static fn($key) => isset($item[$key])));
+        if (count($modes) !== 1) throw new InvalidArgumentException($label . 'send exactly one of "after", "at", "replace" or "remove".');
         $mode = $modes[0];
         $snippet = $item[$mode];
         $html = $item['html'] ?? null;
         if (!is_string($snippet) || trim($snippet) === '') throw new InvalidArgumentException($label . '"' . $mode . '" must be a non-empty string.');
+        if ($mode === 'remove') {
+            if ($html !== null) throw new InvalidArgumentException($label . '"remove" takes no "html".');
+            $content = bl_content_insert_remove($content, $snippet, $label);
+            continue;
+        }
         if (!is_string($html) || trim($html) === '') throw new InvalidArgumentException($label . '"html" must be a non-empty string.');
         // Block comments in the inserted HTML would change how the body is read (classic or block) between a first try and a
         // retry; the wrapper, when one is needed, is added here.
@@ -88,6 +97,52 @@ function bl_content_insert_apply(string $content, $items): string
         throw new InvalidArgumentException($label . 'the snippet occurs ' . $count . ' times in the stored body; it must occur exactly once (match the raw HTML: straight quotes, &amp;, no text across a tag).');
     }
     return $content;
+}
+
+/** Takes out a snippet that occurs once and holds only whole elements (every tag and block comment it opens, it closes). */
+function bl_content_insert_remove(string $content, string $snippet, string $label): string
+{
+    $count = substr_count($content, $snippet);
+    if ($count !== 1) throw new InvalidArgumentException($label . 'the snippet occurs ' . $count . ' times in the stored body; it must occur exactly once (match the raw HTML: straight quotes, &amp;, no text across a tag).');
+    $start = strpos($content, $snippet);
+    $end = $start + strlen($snippet);
+    if (bl_content_insert_inside_tag($content, $start) || bl_content_insert_inside_tag($content, $end)) throw new InvalidArgumentException($label . 'the snippet starts or ends inside a tag.');
+    if (!bl_content_insert_balanced($snippet)) throw new InvalidArgumentException($label . 'the snippet must hold whole elements: every tag and block comment it opens must close inside it, and it must not close one it did not open.');
+    // A removed block leaves the line break before it; drop one so the blocks around it keep their usual spacing.
+    if ($end < strlen($content) && $content[$end] === "\n" && ($start === 0 || $content[$start - 1] === "\n")) $end++;
+    $result = substr($content, 0, $start) . substr($content, $end);
+    // A retry is refused because the snippet is gone, so the removal must not recreate it across its edges (very very old
+    // old → very old); otherwise a second request would take out more text.
+    if (str_contains($result, $snippet)) throw new InvalidArgumentException($label . 'removing the snippet would recreate it across its edges, so a retry would remove more; send a wider snippet.');
+    return $result;
+}
+
+/** Whether every element opened in $html closes in it, in order, and nothing closes that was not opened there. */
+function bl_content_insert_balanced(string $html): bool
+{
+    $void = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'];
+    preg_match_all(BL_CONTENT_INSERT_TAG, $html, $tags, PREG_SET_ORDER);
+    $stack = [];
+    foreach ($tags as $tag) {
+        if (!isset($tag[2]) || $tag[2] === '') {
+            // A block comment opens or closes a block like a tag; a self-closing one (<!-- wp:x /-->) and other comments do neither.
+            if (!preg_match('~^<!--\s*(/?)wp:([a-z0-9/_-]+)(?:\s(?:(?!-->).)*?)?\s*(/?)-->$~is', $tag[0], $block) || $block[3] === '/') continue;
+            $name = 'wp:' . strtolower($block[2]);
+            if ($block[1] === '/') {
+                if (array_pop($stack) !== $name) return false;
+            } else {
+                $stack[] = $name;
+            }
+            continue;
+        }
+        $name = strtolower($tag[2]);
+        if ($tag[1] === '/') {
+            if (array_pop($stack) !== $name) return false;
+        } elseif (($tag[3] ?? '') !== '/' && !in_array($name, $void, true)) {
+            $stack[] = $name;
+        }
+    }
+    return $stack === [];
 }
 
 /** Swaps a snippet that occurs once for the HTML; a body where only the HTML remains, once, is taken as already done. */
@@ -134,7 +189,7 @@ function bl_content_insert_place(string $content, string $mode, string $snippet,
 /** How many block comments (<!-- wp:name -->) are still open at the end of $html; self-closing ones do not count. */
 function bl_content_insert_block_depth(string $html): int
 {
-    preg_match_all('~<!--\s*(/?)wp:[a-z0-9/_-]+(?:\s[^>]*?)?\s*(/?)-->~i', $html, $comments, PREG_SET_ORDER);
+    preg_match_all('~<!--\s*(/?)wp:[a-z0-9/_-]+(?:\s(?:(?!-->).)*?)?\s*(/?)-->~is', $html, $comments, PREG_SET_ORDER);
     $depth = 0;
     foreach ($comments as $comment) {
         if ($comment[2] === '/') continue;
@@ -301,7 +356,7 @@ add_action('rest_api_init', static function (): void {
         // so it is part of the request's one save; nothing is left to do once that save is done.
         'update_callback' => static fn($value, WP_Post $post) => true,
         'schema' => [
-            'description' => '只写：{"after": 原文片段, "html": "<p>…</p>"} 在片段所在段落/标题（或最外层列表、表格、figure）之后加一段；{"at": 原文片段, "html": " 一句话…"} 紧接片段插入（段末加一句）；{"replace": 原文片段, "html": 新文字} 把片段本身换掉（改过时的数字或短语）。片段按原始 HTML 匹配，全文只能出现一次。每次只发一项；已插入的会跳过。',
+            'description' => '只写：{"after": 原文片段, "html": "<p>…</p>"} 在片段所在段落/标题（或最外层列表、表格、figure）之后加一段；{"at": 原文片段, "html": " 一句话…"} 紧接片段插入（段末加一句）；{"replace": 原文片段, "html": 新文字} 把片段本身换掉（改过时的数字或短语）；{"remove": 原文片段} 删掉整段元素（可连同区块注释），片段里开的标签必须在片段里关。片段按原始 HTML 匹配，全文只能出现一次。每次只发一项；已插入的会跳过。',
             'type' => ['object', 'array'],
             'context' => ['edit'],
         ],
