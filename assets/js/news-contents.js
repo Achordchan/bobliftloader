@@ -65,7 +65,8 @@ function placeContents(side, fold) {
     side.hidden = holder !== side;
     fold.hidden = holder !== fold;
   };
-  narrow.addEventListener?.('change', place);
+  if (narrow.addEventListener) narrow.addEventListener('change', place);
+  else narrow.addListener?.(place); // Safari 13 and older
   place();
 }
 
