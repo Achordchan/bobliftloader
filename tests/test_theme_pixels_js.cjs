@@ -78,6 +78,36 @@ const server = http.createServer((request, response) => {
     // A WhatsApp click is one Contact event.
     calls = await visit({ click: true });
     assert.deepEqual(calls.fbq.filter((args) => args[0] === 'track').map((args) => args[1]), ['PageView', 'Contact']);
+    // Accepting reloads the page: the grant is left to the reloaded page, so the held PageView is not released first and
+    // sent again after the reload.
+    {
+      const context = await browser.newContext({ timezoneId: 'Europe/Paris' });
+      await context.route(/connect\.facebook\.net|clarity\.ms/, (route) => route.fulfill({ status: 200, body: '' }));
+      await context.route('https://public-api.wordpress.com/geo/', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"country_short":"FR"}' }));
+      const page = await context.newPage();
+      await page.goto(`${origin}/?mode=confirmed`);
+      await page.waitForFunction(() => window.ready === true);
+      await page.waitForSelector('[data-bl-consent-banner]:not([hidden])');
+      await page.evaluate(() => {
+        const real = window.fbq;
+        window.fbq = function (...args) { sessionStorage.setItem('fbq_log', JSON.stringify([...JSON.parse(sessionStorage.getItem('fbq_log') || '[]'), args])); return real.apply(this, args); };
+      });
+      await Promise.all([page.waitForNavigation(), page.click('[data-bl-consent="accept"]')]);
+      await page.waitForFunction(() => window.ready === true);
+      const before = await page.evaluate(() => JSON.parse(sessionStorage.getItem('fbq_log') || '[]'));
+      assert.deepEqual(before, [], 'pixel told before the reload: ' + JSON.stringify(before));
+      assert.deepEqual(await page.evaluate(() => window.fbq.queue.filter((args) => args[0] === 'consent').map((args) => args[1])), ['grant']);
+      // Withdrawing advertising revokes at once, before the reload.
+      await page.evaluate(() => {
+        sessionStorage.removeItem('fbq_log');
+        const real = window.fbq;
+        window.fbq = function (...args) { sessionStorage.setItem('fbq_log', JSON.stringify([...JSON.parse(sessionStorage.getItem('fbq_log') || '[]'), args])); return real.apply(this, args); };
+      });
+      await Promise.all([page.waitForNavigation(), page.evaluate(() => { document.querySelector('[data-bl-consent="reject"]').click(); })]);
+      await page.waitForFunction(() => window.ready === true);
+      assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('fbq_log') || '[]')), [['consent', 'revoke']]);
+      await context.close();
+    }
     // Unconfirmed defaults: nothing before a choice, then only the agreed category's tag.
     calls = await visit({ mode: 'unconfirmed' });
     assert.equal(calls.fbq, null);

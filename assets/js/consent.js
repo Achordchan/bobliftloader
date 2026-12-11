@@ -97,11 +97,15 @@ function reloadedJustNow() {
 }
 
 // The theme's Meta pixel and Clarity (inc/consent.php, bl_theme_pixels_markup) also run before any choice; they are told a
-// choice at once, like the Google tag. A category missing from the choice counts as refused.
-function tellPixels(next) {
-  const state = (name) => (next[name] === true ? 'granted' : 'denied');
-  if (window.blMetaPixel && typeof window.fbq === 'function') window.fbq('consent', next.advertising === true ? 'grant' : 'revoke');
-  if (window.blClarity && typeof window.clarity === 'function') window.clarity('consentv2', { ad_Storage: state('advertising'), analytics_Storage: state('analytics') });
+// choice at once, like the Google tag. A category missing from the choice counts as refused. With refusalsOnly (the page
+// is about to reload), a grant is left to the reloaded page, which starts granted: granting here would first release the
+// pixel's held PageView and the reload would then send a second one.
+function tellPixels(next, refusalsOnly = false) {
+  const granted = (name) => next[name] === true;
+  if (window.blMetaPixel && typeof window.fbq === 'function' && !(refusalsOnly && granted('advertising'))) window.fbq('consent', granted('advertising') ? 'grant' : 'revoke');
+  if (window.blClarity && typeof window.clarity === 'function' && !(refusalsOnly && granted('advertising') && granted('analytics'))) {
+    window.clarity('consentv2', { ad_Storage: granted('advertising') ? 'granted' : 'denied', analytics_Storage: granted('analytics') ? 'granted' : 'denied' });
+  }
 }
 
 export function initializeConsent() {
@@ -153,10 +157,11 @@ export function initializeConsent() {
       const ads = next.advertising === true ? 'granted' : 'denied';
       window.gtag('consent', 'update', { analytics_storage: next.analytics === true ? 'granted' : 'denied', ad_storage: ads, ad_user_data: ads, ad_personalization: ads });
     }
-    tellPixels(next);
+    const reloading = categories.some((name) => Boolean(next[name]) !== active.has(name));
+    tellPixels(next, reloading);
     const declined = categories.filter((name) => !next[name]);
     if (declined.length) clearToolCookies(declined);
-    if (categories.some((name) => Boolean(next[name]) !== active.has(name))) {
+    if (reloading) {
       location.reload();
       return;
     }
