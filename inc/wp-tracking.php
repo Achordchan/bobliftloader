@@ -65,6 +65,16 @@ function bl_tracking_screen(): void
         echo '<div class="bl-field bl-ce-wide"><div class="bl-field-label"><label for="bl-tracking-' . $key . '">' . esc_html($label) . '</label></div><div class="bl-field-control"><input class="large-text code" type="text" spellcheck="false" id="bl-tracking-' . $key . '" name="bl_content[' . $key . ']" value="' . esc_attr((string) ($values[$key] ?? '')) . '"><p class="bl-field-help">' . esc_html($help) . '</p></div></div>';
     }
     echo '<div class="bl-field bl-ce-wide"><div class="bl-field-label">按地区默认</div><div class="bl-field-control"><input type="hidden" name="bl_content[google_regional]" value=""><label><input type="checkbox" id="bl-tracking-google_regional" name="bl_content[google_regional]" value="1"' . ($confirmed ? ' checked' : '') . '> 我已确认横幅说明和隐私说明写明了：欧洲经济区、英国、瑞士同意后才使用 Cookie，其他地区默认开启、可随时关闭</label></div></div>';
+    // The Meta pixel and Clarity load the same way as the Google tag (bl_theme_pixels_markup): the banner's choice applies to them, and
+    // they do not make the banner ask every visitor as pasted code does.
+    $pixels = [
+        'meta_pixel' => ['Meta 像素 ID', '只填数字 ID（事件管理工具里数据集的编号，10～20 位）。主题自动加载 Meta 像素并上报 PageView、询盘成功 Lead、WhatsApp 和邮箱点击 Contact。跟上面的 Google 标签一样按地区默认：欧洲经济区、英国、瑞士的访客同意“Advertising”之前不发送任何数据，其他地区默认发送、可随时关闭。填了这里就不要再把 Meta 像素代码贴进下面的格子。'],
+        'clarity' => ['Microsoft Clarity 项目 ID', '只填项目 ID（Clarity 设置 → 概述里的 Project ID，如 abcd1234ef）。主题自动加载 Clarity（访客录屏和热图），访客选择会通过 Clarity 的同意接口告诉它：欧洲经济区、英国、瑞士的访客同意“Analytics”之前不写 Cookie。填了这里就不要再把 Clarity 代码贴进下面的格子。'],
+    ];
+    echo '<h2 class="bl-ce-heading">Meta 像素与 Microsoft Clarity</h2>';
+    foreach ($pixels as $key => [$label, $help]) {
+        echo '<div class="bl-field bl-ce-wide"><div class="bl-field-label"><label for="bl-tracking-' . $key . '">' . esc_html($label) . '</label></div><div class="bl-field-control"><input class="large-text code" type="text" spellcheck="false" id="bl-tracking-' . $key . '" name="bl_content[' . $key . ']" value="' . esc_attr((string) ($values[$key] ?? '')) . '"><p class="bl-field-help">' . esc_html($help) . '</p></div></div>';
+    }
     foreach ($categories as $category => [$title, $note]) {
         echo '<h2 class="bl-ce-heading">' . esc_html($title) . '</h2><p class="bl-field-help">' . esc_html($note) . '</p>';
         foreach ($positions as $position => [$label, $help]) {
@@ -93,6 +103,7 @@ function bl_render_tracking(string $position): void
 }
 
 add_action('wp_head', static fn() => print(bl_google_tag_markup()), 0);
+add_action('wp_head', static fn() => print(bl_theme_pixels_markup()), 0);
 add_action('wp_head', static fn() => bl_render_tracking('head'), 1);
 add_action('wp_body_open', static fn() => bl_render_tracking('body_open'), 1);
 add_action('wp_footer', static fn() => bl_render_tracking('footer'), 99);

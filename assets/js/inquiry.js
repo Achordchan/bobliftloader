@@ -1,6 +1,7 @@
 import { t } from './i18n.js';
 import { reportEnquiryCopied } from './contact-clicks.js';
 import { openDialog } from './dialogs.js';
+import { trackMeta } from './meta-pixel.js';
 
 const SENT_KEY = 'bl-enquiry-sent';
 // The parts & service message starts with these prompt lines (templates/pages/contact.php); with nothing written after them
@@ -215,6 +216,8 @@ function reportSentInquiry() {
   if (!sent) return;
   window.dataLayer = window.dataLayer || [];
   window.dataLayer.push({ event: 'generate_lead', form: sent.form || 'enquiry', enquiry_product: sent.product || '', enquiry_model: sent.model || '' });
+  // The theme's Meta pixel (inc/consent.php) reports the same enquiry as its standard Lead event.
+  trackMeta('Lead', { content_name: sent.model || sent.product || sent.form || 'enquiry' });
   // With the theme's own Google tag (inc/consent.php, bl_google_tag_markup, which sets blGoogleTag) the same enquiry is reported
   // to GA4 and, when a conversion is set, to Google Ads; Consent Mode decides whether that goes with cookies or as a cookieless
   // ping. A gtag from pasted code is left alone: that setup reports the dataLayer event above in its own way.

@@ -5,6 +5,7 @@
 // agreed categories changes, which starts newly agreed code in the page's normal way and stops withdrawn code (after
 // clearing the tools' own cookies).
 import { forgetAttribution } from './attribution.js';
+import { settleMeta } from './meta-pixel.js';
 
 const COOKIE = 'bl_consent';
 const VERSION = 1;
@@ -96,6 +97,22 @@ function reloadedJustNow() {
   }
 }
 
+// The theme's Meta pixel and Clarity (inc/consent.php, bl_theme_pixels_markup) also run before any choice; they are told a
+// choice at once, like the Google tag. A category missing from the choice counts as refused. With refusalsOnly (the page
+// is about to reload), a grant is left to the reloaded page, which starts granted: granting here would first release the
+// pixel's held PageView and the reload would then send a second one. Events the pixel held are kept for the reloaded page
+// (assets/js/meta-pixel.js), which reports them once it starts granted.
+function tellPixels(next, refusalsOnly = false) {
+  const granted = (name) => next[name] === true;
+  if (window.blMetaPixel && typeof window.fbq === 'function' && !(refusalsOnly && granted('advertising'))) {
+    window.fbq('consent', granted('advertising') ? 'grant' : 'revoke');
+    settleMeta(granted('advertising'));
+  }
+  if (window.blClarity && typeof window.clarity === 'function' && !(refusalsOnly && granted('advertising') && granted('analytics'))) {
+    window.clarity('consentv2', { ad_Storage: granted('advertising') ? 'granted' : 'denied', analytics_Storage: granted('analytics') ? 'granted' : 'denied' });
+  }
+}
+
 export function initializeConsent() {
   const banner = document.querySelector('[data-bl-consent-banner]');
   if (!banner) return;
@@ -145,9 +162,11 @@ export function initializeConsent() {
       const ads = next.advertising === true ? 'granted' : 'denied';
       window.gtag('consent', 'update', { analytics_storage: next.analytics === true ? 'granted' : 'denied', ad_storage: ads, ad_user_data: ads, ad_personalization: ads });
     }
+    const reloading = categories.some((name) => Boolean(next[name]) !== active.has(name));
+    tellPixels(next, reloading);
     const declined = categories.filter((name) => !next[name]);
     if (declined.length) clearToolCookies(declined);
-    if (categories.some((name) => Boolean(next[name]) !== active.has(name))) {
+    if (reloading) {
       location.reload();
       return;
     }
@@ -214,6 +233,11 @@ export function initializeConsent() {
     if (declined.length) clearToolCookies(declined);
   } else {
     // Opened meanwhile from the footer, or chosen in another tab: nothing more to ask.
-    askedHere(banner.dataset.regions).then((ask) => { if (ask && !choice && banner.hidden) open(false); });
+    // A visitor the banner does not ask starts with everything allowed, as the Google tag's regional defaults do; the pixel
+    // waited only because this visitor's country was not known yet when the page was read.
+    askedHere(banner.dataset.regions).then((ask) => {
+      if (!ask && !choice) tellPixels(Object.fromEntries(categories.map((name) => [name, true])));
+      if (ask && !choice && banner.hidden) open(false);
+    });
   }
 }

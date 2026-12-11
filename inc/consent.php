@@ -65,7 +65,7 @@ function bl_tracking_code(string $key): string
 function bl_consent_categories(): array
 {
     $categories = [];
-    $google = bl_google_categories();
+    $google = bl_theme_tag_categories();
     foreach (BL_TRACKING_SLOTS as $category => $slots) {
         if (isset($google[$category])) { $categories[] = $category; continue; }
         foreach ($slots as $key) if (bl_tracking_code($key) !== '') { $categories[] = $category; break; }
@@ -177,4 +177,79 @@ function bl_google_tag_markup(): string
     // (the same gate as bl_tracking_markup), with the cookie's choice applied over the defaults.
     $gate = '(function(t,c){try{var m=document.cookie.match(/(?:^|; )bl_consent=([^;]*)/),v=m&&JSON.parse(decodeURIComponent(m[1]));if(v&&v.v===1&&c.some(function(k){return v[k]===true}))document.write(t.innerHTML)}catch(e){}})(document.currentScript.previousElementSibling,' . $json(array_keys($categories)) . ')';
     return '<template data-bl-consent="google">' . $markup . '</template><script>' . $gate . '</script>';
+}
+
+/**
+ * The Meta pixel (dataset) ID and the Microsoft Clarity project ID saved on the tracking screen, or '' when none or malformed.
+ * Like the Google tag they are not pasted as code: the theme loads them with the banner's choice applied (bl_theme_pixels_markup),
+ * so adding them does not make the banner ask visitors outside the regions it lists.
+ */
+function bl_meta_pixel_id(): string
+{
+    if (!function_exists('get_option')) return '';
+    $saved = get_option('bl_content_tracking', []);
+    $value = trim((string) (is_array($saved) ? ($saved['meta_pixel'] ?? '') : ''));
+    return preg_match('~^\d{10,20}$~', $value) ? $value : '';
+}
+
+function bl_clarity_id(): string
+{
+    if (!function_exists('get_option')) return '';
+    $saved = get_option('bl_content_tracking', []);
+    $value = strtolower(trim((string) (is_array($saved) ? ($saved['clarity'] ?? '') : '')));
+    return preg_match('~^[a-z0-9]{6,20}$~', $value) ? $value : '';
+}
+
+/** The consent categories the theme's own tags serve: the Google tag's, advertising for the Meta pixel, analytics for Clarity. */
+function bl_theme_tag_categories(): array
+{
+    $categories = bl_google_categories();
+    if (bl_meta_pixel_id() !== '') $categories['advertising'] = true;
+    if (bl_clarity_id() !== '') $categories['analytics'] = true;
+    return $categories;
+}
+
+/**
+ * The Meta pixel and Clarity, for <head> right after the Google tag; '' when neither ID is saved. Confirmed regional defaults
+ * (bl_google_regional_confirmed) load them on every page, like the Google tag: the visitor's saved choice decides; without one,
+ * the pixel starts revoked (it sends nothing) unless this visitor is known to be outside the banner's regions (a time zone
+ * outside Europe and a country, kept for the visit by assets/js/consent.js, not on the list), and the banner script grants
+ * it once the country is known. Clarity is told a saved or known-free choice, and is denied until a choice when the banner asks
+ * every visitor (pasted code, no region list); otherwise its own default applies (no cookies in the EEA, the UK and Switzerland). Not confirmed, both are held back like pasted code until the cookie agrees to their category.
+ */
+function bl_theme_pixels_markup(): string
+{
+    $meta = bl_meta_pixel_id();
+    $clarity = bl_clarity_id();
+    if ($meta === '' && $clarity === '') return '';
+    $json = static fn($value): string => (string) json_encode($value, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+    $categories = [];
+    if ($meta !== '') $categories[] = 'advertising';
+    if ($clarity !== '') $categories[] = 'analytics';
+    // The same test as assets/js/consent.js (EUROPE_ZONES).
+    $europe = '/^(?:Europe\\/|Atlantic\\/(?:Reykjavik|Canary|Madeira|Azores|Faroe)$|Arctic\\/Longyearbyen$)/';
+    $script = '(function(R,C){var v=null,free=false;try{var m=document.cookie.match(/(?:^|; )bl_consent=([^;]*)/);v=m&&JSON.parse(decodeURIComponent(m[1]));if(!v||v.v!==1)v=null}catch(e){v=null}'
+        . 'if(!v&&R){try{free=!' . $europe . '.test(Intl.DateTimeFormat().resolvedOptions().timeZone||"")}catch(e){free=false}'
+        . 'if(free){var c="";try{c=sessionStorage.getItem("bl_country")||""}catch(e){}free=/^[A-Z]{2}$/.test(c)&&R.indexOf(c)<0}}'
+        . 'var ok=function(k){return v?v[k]===true:free},r=window.blConsentRan=window.blConsentRan||{};C.forEach(function(k){if(v&&v[k]===true)r[k]=true});';
+    // Not confirmed, a tag runs only for a category the cookie agrees to (the gate below writes the script in for either).
+    $confirmed = bl_google_regional_confirmed();
+    $allowed = static fn(string $category): string => $confirmed ? '' : 'if(ok(' . $json($category) . '))';
+    if ($meta !== '') {
+        $script .= $allowed('advertising') . '!function(f,b,e,u,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version="2.0";n.queue=[];t=b.createElement(e);t.async=!0;t.src=u;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,"script","https://connect.facebook.net/en_US/fbevents.js");'
+            . $allowed('advertising') . '{fbq("consent",ok("advertising")?"grant":"revoke");fbq("init",' . $json($meta) . ');fbq("track","PageView");window.blMetaPixel=true;window.blMetaGranted=ok("advertising");window.blMetaRefused=!!(v&&v.advertising===false);'
+            // Events held by a revoked pixel on an earlier page of the visit (assets/js/meta-pixel.js), reported once granted.
+            // Refused, nothing kept may be sent later.
+            . 'if(window.blMetaGranted||window.blMetaRefused)try{var p=JSON.parse(sessionStorage.getItem("bl_meta_pending")||"[]");sessionStorage.removeItem("bl_meta_pending");if(window.blMetaGranted)p.forEach(function(e){fbq("track",e[0],e[1])})}catch(e){}}';
+    }
+    if ($clarity !== '') {
+        $script .= $allowed('analytics') . '(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y)})(window,document,"clarity","script",' . $json($clarity) . ');'
+            . $allowed('analytics') . '{if(v||free||!R)clarity("consentv2",{ad_Storage:ok("advertising")?"granted":"denied",analytics_Storage:ok("analytics")?"granted":"denied"});window.blClarity=true}';
+    }
+    $script .= '})(' . $json(bl_consent_regional_banner() ? BL_CONSENT_DENIED_REGIONS : null) . ',' . $json($categories) . ');';
+    $markup = '<script>' . $script . '</script>';
+    if ($confirmed) return $markup;
+    // Not confirmed: the same gate as bl_tracking_markup, for whichever of the two categories the cookie agrees to.
+    $gate = '(function(t,c){try{var m=document.cookie.match(/(?:^|; )bl_consent=([^;]*)/),v=m&&JSON.parse(decodeURIComponent(m[1]));if(v&&v.v===1&&c.some(function(k){return v[k]===true}))document.write(t.innerHTML)}catch(e){}})(document.currentScript.previousElementSibling,' . $json($categories) . ')';
+    return '<template data-bl-consent="pixels">' . $markup . '</template><script>' . $gate . '</script>';
 }
