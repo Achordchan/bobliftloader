@@ -20,6 +20,9 @@ const { pathToFileURL } = require('url');
     querySelectorAll: (sel) => (sel === 'a[href^="mailto:" i]' ? mailLinks : sel === '[data-email]' ? dataEmails : []),
   };
   global.window = global;
+  global.document.title = 'BL-T460-H Stand-On Track Loader | BOB-LIFT';
+  global.document.documentElement = { lang: 'es' };
+  window.location = { origin: 'https://bobliftloader.com', pathname: '/es/product/bl-t460-h/' };
   let selection = '';
   window.getSelection = () => selection;
   const sent = [];
@@ -29,8 +32,18 @@ const { pathToFileURL } = require('url');
   mod.initializeContactClicks();
 
   // No theme Google tag: only the dataLayer event.
-  fire('click', 'https://wa.me/8615852499415?text=Hello');
+  const withText = new El('https://wa.me/8615852499415?text=Hello');
+  listeners.click({ type: 'click', button: 0, target: withText });
   assert.deepStrictEqual(window.dataLayer.map((e) => e.event), ['whatsapp_click']);
+  assert.strictEqual(window.dataLayer[0].link_url, 'https://wa.me/8615852499415', 'message text kept out of the event');
+  assert.strictEqual(withText.href, 'https://wa.me/8615852499415?text=' + encodeURIComponent('Hello\nhttps://bobliftloader.com/es/product/bl-t460-h/'), 'page address added to an existing message');
+  listeners.click({ type: 'click', button: 0, target: withText });
+  assert.strictEqual((withText.href.match(/bl-t460-h/g) || []).length, 1, 'page address added twice');
+  const bare = new El('https://wa.me/8615852499415');
+  listeners.click({ type: 'click', button: 0, target: bare });
+  assert.strictEqual(bare.href, 'https://wa.me/8615852499415?text=' + encodeURIComponent('Hola, BOB-LIFT, tengo una pregunta sobre esta página:\nBL-T460-H Stand-On Track Loader\nhttps://bobliftloader.com/es/product/bl-t460-h/'), 'greeting, title and page for a bare link');
+  window.dataLayer.length = 0;
+  window.dataLayer.push({ event: 'whatsapp_click' });
 
   window.blGoogleTag = true;
   window.gtag = (...args) => sent.push(args);
