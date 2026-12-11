@@ -214,8 +214,8 @@ function bl_theme_tag_categories(): array
  * (bl_google_regional_confirmed) load them on every page, like the Google tag: the visitor's saved choice decides; without one,
  * the pixel starts revoked (it sends nothing) unless this visitor is known to be outside the banner's regions (a time zone
  * outside Europe and a country, kept for the visit by assets/js/consent.js, not on the list), and the banner script grants
- * it once the country is known. Clarity is told only a saved or known-free choice; otherwise its own default applies (no cookies in
- * the EEA, the UK and Switzerland). Not confirmed, both are held back like pasted code until the cookie agrees to their category.
+ * it once the country is known. Clarity is told a saved or known-free choice, and is denied until a choice when the banner asks
+ * every visitor (pasted code, no region list); otherwise its own default applies (no cookies in the EEA, the UK and Switzerland). Not confirmed, both are held back like pasted code until the cookie agrees to their category.
  */
 function bl_theme_pixels_markup(): string
 {
@@ -241,7 +241,7 @@ function bl_theme_pixels_markup(): string
     }
     if ($clarity !== '') {
         $script .= $allowed('analytics') . '(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y)})(window,document,"clarity","script",' . $json($clarity) . ');'
-            . $allowed('analytics') . '{if(v||free)clarity("consentv2",{ad_Storage:ok("advertising")?"granted":"denied",analytics_Storage:ok("analytics")?"granted":"denied"});window.blClarity=true}';
+            . $allowed('analytics') . '{if(v||free||!R)clarity("consentv2",{ad_Storage:ok("advertising")?"granted":"denied",analytics_Storage:ok("analytics")?"granted":"denied"});window.blClarity=true}';
     }
     $script .= '})(' . $json(bl_consent_regional_banner() ? BL_CONSENT_DENIED_REGIONS : null) . ',' . $json($categories) . ');';
     $markup = '<script>' . $script . '</script>';

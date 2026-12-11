@@ -11,10 +11,10 @@ const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 const root = path.join(__dirname, '..');
-const markup = (confirmed) => execFileSync('php', ['-r', `require ${JSON.stringify(path.join(__dirname, 'fixtures/wp-memory.php'))}; require ${JSON.stringify(path.join(root, 'inc/wp-tracking.php'))};
-  $GLOBALS['options']['bl_content_tracking'] = ['grouped' => '1', 'google_tag' => 'G-ABC1234XYZ', 'google_regional' => '${confirmed ? '1' : ''}', 'meta_pixel' => '1234567890', 'clarity' => 'abcd1234ef'];
+const markup = (confirmed, pasted = false) => execFileSync('php', ['-r', `require ${JSON.stringify(path.join(__dirname, 'fixtures/wp-memory.php'))}; require ${JSON.stringify(path.join(root, 'inc/wp-tracking.php'))};
+  $GLOBALS['options']['bl_content_tracking'] = ['grouped' => '1', 'google_tag' => 'G-ABC1234XYZ', 'google_regional' => '${confirmed ? '1' : ''}', 'meta_pixel' => '1234567890', 'clarity' => 'abcd1234ef'${pasted ? ", 'ads_footer' => '<script>x()</script>'" : ''}];
   echo bl_theme_pixels_markup();`]).toString();
-const pages = { confirmed: markup(true), unconfirmed: markup(false) };
+const pages = { confirmed: markup(true), unconfirmed: markup(false), everyone: markup(true, true) };
 const banner = (regions) => `<section data-bl-consent-banner data-categories="analytics,advertising"${regions ? ' data-regions="FR,DE,GB,CH"' : ''} hidden>`
   + '<button data-bl-consent="close" hidden>x</button><h2 id="bl-consent-title" tabindex="-1">Cookies</h2>'
   + '<div class="bl-consent-choices" hidden><input type="checkbox" name="analytics"><input type="checkbox" name="advertising"></div>'
@@ -108,6 +108,10 @@ const server = http.createServer((request, response) => {
       assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('fbq_log') || '[]')), [['consent', 'revoke']]);
       await context.close();
     }
+    // A banner that asks everyone (no region list): Clarity is denied until a choice, wherever the visitor is.
+    calls = await visit({ mode: 'everyone' });
+    assert.deepEqual(consent(calls), ['revoke']);
+    assert.deepEqual(clarity(calls), [{ ad_Storage: 'denied', analytics_Storage: 'denied' }]);
     // Unconfirmed defaults: nothing before a choice, then only the agreed category's tag.
     calls = await visit({ mode: 'unconfirmed' });
     assert.equal(calls.fbq, null);
