@@ -34,6 +34,33 @@ export function reportEnquiryCopied() {
   report('email_copy', window.blGoogleEmail, { copied: 'enquiry' });
 }
 
+// The page the visitor wrote from goes into the WhatsApp message, so the salesperson sees which machine or article brought
+// the chat (the site never sees the conversation itself). A link without a message gets a short greeting in the page's
+// language, the page title and its address; one with a message (a product's "I am interested in …") keeps it and gets the
+// address added. Only origin and path, never the query string (ad click IDs). Greetings translated with DeepL (2026-12-11).
+const WHATSAPP_GREETINGS = {
+  en: 'Hello BOB-LIFT, I have a question about this page:',
+  es: 'Hola, BOB-LIFT, tengo una pregunta sobre esta página:',
+};
+
+function addPageToWhatsApp(link) {
+  let url;
+  try { url = new URL(link.href); } catch { return; }
+  const page = `${window.location.origin}${window.location.pathname}`;
+  const text = url.searchParams.get('text') || '';
+  if (text.includes(page)) return;
+  let message = `${text}\n${page}`;
+  if (!text.trim()) {
+    const lang = (document.documentElement.lang || 'en').slice(0, 2).toLowerCase();
+    const title = document.title.replace(/\s*[|–-]\s*BOB-LIFT.*$/i, '').trim();
+    message = [WHATSAPP_GREETINGS[lang] || WHATSAPP_GREETINGS.en, title, page].filter(Boolean).join('\n');
+  }
+  // Spaces as %20, not the "+" URLSearchParams would write: some WhatsApp clients show a "+" literally.
+  url.searchParams.delete('text');
+  const rest = url.searchParams.toString();
+  link.href = `${url.origin}${url.pathname}?${rest ? `${rest}&` : ''}text=${encodeURIComponent(message)}`;
+}
+
 export function initializeContactClicks() {
   // Captured on the document, so links drawn later (dialogs, the quick enquiry, translated pages) count too, and before any
   // other handler can stop the click. A middle click still opens the link, so it counts; a right click does not.
@@ -42,7 +69,10 @@ export function initializeContactClicks() {
     const target = event.target instanceof Element ? event.target : null;
     const link = target?.closest('a[href]');
     if (!link) return;
-    if (WHATSAPP.test(link.href)) report('whatsapp_click', window.blGoogleWhatsApp, { link_url: link.href });
+    if (WHATSAPP.test(link.href)) {
+      addPageToWhatsApp(link);
+      report('whatsapp_click', window.blGoogleWhatsApp, { link_url: link.href.split('?')[0] });
+    }
     else if (/^mailto:/i.test(link.href)) report('email_click', window.blGoogleEmail, { link_url: link.href.split('?')[0] });
   };
   document.addEventListener('click', onClick, true);
