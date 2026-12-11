@@ -237,9 +237,10 @@ function bl_theme_pixels_markup(): string
     $allowed = static fn(string $category): string => $confirmed ? '' : 'if(ok(' . $json($category) . '))';
     if ($meta !== '') {
         $script .= $allowed('advertising') . '!function(f,b,e,u,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version="2.0";n.queue=[];t=b.createElement(e);t.async=!0;t.src=u;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,"script","https://connect.facebook.net/en_US/fbevents.js");'
-            . $allowed('advertising') . '{fbq("consent",ok("advertising")?"grant":"revoke");fbq("init",' . $json($meta) . ');fbq("track","PageView");window.blMetaPixel=true;window.blMetaGranted=ok("advertising");'
+            . $allowed('advertising') . '{fbq("consent",ok("advertising")?"grant":"revoke");fbq("init",' . $json($meta) . ');fbq("track","PageView");window.blMetaPixel=true;window.blMetaGranted=ok("advertising");window.blMetaRefused=!!(v&&v.advertising===false);'
             // Events held by a revoked pixel on an earlier page of the visit (assets/js/meta-pixel.js), reported once granted.
-            . 'if(window.blMetaGranted)try{var p=JSON.parse(sessionStorage.getItem("bl_meta_pending")||"[]");sessionStorage.removeItem("bl_meta_pending");p.forEach(function(e){fbq("track",e[0],e[1])})}catch(e){}}';
+            // Refused, nothing kept may be sent later.
+            . 'if(window.blMetaGranted||window.blMetaRefused)try{var p=JSON.parse(sessionStorage.getItem("bl_meta_pending")||"[]");sessionStorage.removeItem("bl_meta_pending");if(window.blMetaGranted)p.forEach(function(e){fbq("track",e[0],e[1])})}catch(e){}}';
     }
     if ($clarity !== '') {
         $script .= $allowed('analytics') . '(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y)})(window,document,"clarity","script",' . $json($clarity) . ');'

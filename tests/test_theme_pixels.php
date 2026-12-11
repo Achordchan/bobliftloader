@@ -55,5 +55,6 @@ $check(str_contains(file_get_contents(__DIR__ . '/../assets/js/contact-clicks.js
 
 $check(str_contains(file_get_contents(__DIR__ . '/../assets/js/meta-pixel.js'), "window.fbq('track', name, params)"), 'trackMeta does not report to the Meta pixel');
 $check(str_contains(bl_theme_pixels_markup(), 'sessionStorage.getItem("bl_meta_pending")'), 'held Meta events not reported once granted');
+$check(str_contains(bl_theme_pixels_markup(), 'window.blMetaRefused=!!(v&&v.advertising===false)'), 'a refusal is not told apart from an open choice');
 
 echo "ok ($checks checks)\n";

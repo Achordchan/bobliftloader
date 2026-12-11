@@ -94,7 +94,7 @@ const server = http.createServer((request, response) => {
       // A WhatsApp click before the choice: the revoked pixel holds the Contact, and it is kept for the visit.
       await page.evaluate(() => document.getElementById('wa').addEventListener('click', (event) => event.preventDefault()));
       await page.click('#wa');
-      assert.deepEqual(JSON.parse(await page.evaluate(() => sessionStorage.getItem('bl_meta_pending'))), [['Contact', { content_name: 'whatsapp_click' }]]);
+      assert.deepEqual(JSON.parse(await page.evaluate(() => sessionStorage.getItem('bl_meta_pending'))).map((entry) => entry.slice(0, 2)), [['Contact', { content_name: 'whatsapp_click' }]]);
       await page.evaluate(() => {
         const real = window.fbq;
         window.fbq = function (...args) { sessionStorage.setItem('fbq_log', JSON.stringify([...JSON.parse(sessionStorage.getItem('fbq_log') || '[]'), args])); return real.apply(this, args); };
@@ -119,11 +119,35 @@ const server = http.createServer((request, response) => {
       await Promise.all([page.waitForNavigation(), page.evaluate(() => { document.querySelector('[data-bl-consent="reject"]').click(); })]);
       await page.waitForFunction(() => window.ready === true);
       assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('fbq_log') || '[]')), [['consent', 'revoke']]);
-      // Refused: a Contact held from now on is kept only until the next choice, and a refusal drops it.
+      // Refused: a Contact from now on is never kept, so accepting later cannot send it.
       await page.evaluate(() => document.getElementById('wa').addEventListener('click', (event) => event.preventDefault()));
       await page.click('#wa');
-      assert.notEqual(await page.evaluate(() => sessionStorage.getItem('bl_meta_pending')), null);
-      await page.evaluate(() => { document.querySelector('[data-bl-consent="reject"]').click(); });
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('bl_meta_pending')), null);
+      await Promise.all([page.waitForNavigation(), page.evaluate(() => { document.querySelector('[data-bl-consent="accept"]').click(); })]);
+      await page.waitForFunction(() => window.ready === true);
+      assert.deepEqual(await page.evaluate(() => window.fbq.queue.filter((args) => args[0] === 'track').map((args) => args[1])), ['PageView']);
+      await context.close();
+    }
+    // A Contact on a page left before the country was known is kept, and the next page reports it once that page is granted.
+    {
+      const context = await browser.newContext({ timezoneId: 'America/New_York' });
+      await context.route(/connect\.facebook\.net|clarity\.ms/, (route) => route.fulfill({ status: 200, body: '' }));
+      let slow = true;
+      await context.route('https://public-api.wordpress.com/geo/', async (route) => {
+        if (slow) await new Promise((resolve) => setTimeout(resolve, 3000));
+        await route.fulfill({ status: 200, contentType: 'application/json', body: '{"country_short":"US"}' }).catch(() => {});
+      });
+      const page = await context.newPage();
+      await page.goto(`${origin}/?mode=confirmed`);
+      await page.waitForFunction(() => window.ready === true);
+      await page.evaluate(() => document.getElementById('wa').addEventListener('click', (event) => event.preventDefault()));
+      await page.click('#wa');
+      assert.equal(JSON.parse(await page.evaluate(() => sessionStorage.getItem('bl_meta_pending'))).length, 1);
+      slow = false;
+      await page.goto(`${origin}/?mode=confirmed&next=1`);
+      await page.waitForFunction(() => window.ready === true);
+      await page.waitForFunction(() => window.blMetaGranted === true);
+      assert.deepEqual(await page.evaluate(() => window.fbq.queue.filter((args) => args[0] === 'track').map((args) => args[1])), ['PageView', 'Contact']);
       assert.equal(await page.evaluate(() => sessionStorage.getItem('bl_meta_pending')), null);
       await context.close();
     }
