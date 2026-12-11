@@ -23,6 +23,8 @@ function siteAddresses() {
 function report(event, conversion, details) {
   window.dataLayer = window.dataLayer || [];
   window.dataLayer.push({ event, ...details });
+  // The theme's Meta pixel (inc/consent.php) counts every way of getting in touch as one standard Contact event.
+  if (window.blMetaPixel && typeof window.fbq === 'function') window.fbq('track', 'Contact', { content_name: event });
   if (!window.blGoogleTag || typeof window.gtag !== 'function') return;
   window.gtag('event', event, { ...details, transport_type: 'beacon' });
   if (conversion) window.gtag('event', 'conversion', { send_to: conversion, transport_type: 'beacon' });

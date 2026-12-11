@@ -215,6 +215,8 @@ function reportSentInquiry() {
   if (!sent) return;
   window.dataLayer = window.dataLayer || [];
   window.dataLayer.push({ event: 'generate_lead', form: sent.form || 'enquiry', enquiry_product: sent.product || '', enquiry_model: sent.model || '' });
+  // The theme's Meta pixel (inc/consent.php) reports the same enquiry as its standard Lead event.
+  if (window.blMetaPixel && typeof window.fbq === 'function') window.fbq('track', 'Lead', { content_name: sent.model || sent.product || sent.form || 'enquiry' });
   // With the theme's own Google tag (inc/consent.php, bl_google_tag_markup, which sets blGoogleTag) the same enquiry is reported
   // to GA4 and, when a conversion is set, to Google Ads; Consent Mode decides whether that goes with cookies or as a cookieless
   // ping. A gtag from pasted code is left alone: that setup reports the dataLayer event above in its own way.
