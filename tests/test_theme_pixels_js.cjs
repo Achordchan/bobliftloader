@@ -50,6 +50,7 @@ const server = http.createServer((request, response) => {
     const calls = await page.evaluate(() => ({
       fbq: window.fbq ? window.fbq.queue.map((args) => [...args]) : null,
       clarity: window.clarity ? (window.clarity.q || []).map((args) => [...args]) : null,
+      pending: sessionStorage.getItem('bl_meta_pending'),
     }));
     await context.close();
     return calls;
@@ -78,6 +79,8 @@ const server = http.createServer((request, response) => {
     // A WhatsApp click is one Contact event.
     calls = await visit({ click: true });
     assert.deepEqual(calls.fbq.filter((args) => args[0] === 'track').map((args) => args[1]), ['PageView', 'Contact']);
+    // Granted in place, the pixel sends what it held: nothing is kept for a later page.
+    assert.equal(calls.pending, null);
     // Accepting reloads the page: the grant is left to the reloaded page, so the held PageView is not released first and
     // sent again after the reload.
     {
@@ -88,6 +91,10 @@ const server = http.createServer((request, response) => {
       await page.goto(`${origin}/?mode=confirmed`);
       await page.waitForFunction(() => window.ready === true);
       await page.waitForSelector('[data-bl-consent-banner]:not([hidden])');
+      // A WhatsApp click before the choice: the revoked pixel holds the Contact, and it is kept for the visit.
+      await page.evaluate(() => document.getElementById('wa').addEventListener('click', (event) => event.preventDefault()));
+      await page.click('#wa');
+      assert.deepEqual(JSON.parse(await page.evaluate(() => sessionStorage.getItem('bl_meta_pending'))), [['Contact', { content_name: 'whatsapp_click' }]]);
       await page.evaluate(() => {
         const real = window.fbq;
         window.fbq = function (...args) { sessionStorage.setItem('fbq_log', JSON.stringify([...JSON.parse(sessionStorage.getItem('fbq_log') || '[]'), args])); return real.apply(this, args); };
@@ -97,6 +104,12 @@ const server = http.createServer((request, response) => {
       const before = await page.evaluate(() => JSON.parse(sessionStorage.getItem('fbq_log') || '[]'));
       assert.deepEqual(before, [], 'pixel told before the reload: ' + JSON.stringify(before));
       assert.deepEqual(await page.evaluate(() => window.fbq.queue.filter((args) => args[0] === 'consent').map((args) => args[1])), ['grant']);
+      // The reloaded page starts granted and reports the held Contact once, after its single PageView.
+      assert.deepEqual(await page.evaluate(() => window.fbq.queue.filter((args) => args[0] === 'track').map((args) => args[1])), ['PageView', 'Contact']);
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('bl_meta_pending')), null);
+      await page.reload();
+      await page.waitForFunction(() => window.ready === true);
+      assert.deepEqual(await page.evaluate(() => window.fbq.queue.filter((args) => args[0] === 'track').map((args) => args[1])), ['PageView']);
       // Withdrawing advertising revokes at once, before the reload.
       await page.evaluate(() => {
         sessionStorage.removeItem('fbq_log');
@@ -106,6 +119,12 @@ const server = http.createServer((request, response) => {
       await Promise.all([page.waitForNavigation(), page.evaluate(() => { document.querySelector('[data-bl-consent="reject"]').click(); })]);
       await page.waitForFunction(() => window.ready === true);
       assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('fbq_log') || '[]')), [['consent', 'revoke']]);
+      // Refused: a Contact held from now on is kept only until the next choice, and a refusal drops it.
+      await page.evaluate(() => document.getElementById('wa').addEventListener('click', (event) => event.preventDefault()));
+      await page.click('#wa');
+      assert.notEqual(await page.evaluate(() => sessionStorage.getItem('bl_meta_pending')), null);
+      await page.evaluate(() => { document.querySelector('[data-bl-consent="reject"]').click(); });
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('bl_meta_pending')), null);
       await context.close();
     }
     // A banner that asks everyone (no region list): Clarity is denied until a choice, wherever the visitor is.

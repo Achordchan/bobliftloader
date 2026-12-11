@@ -5,6 +5,7 @@
 // agreed categories changes, which starts newly agreed code in the page's normal way and stops withdrawn code (after
 // clearing the tools' own cookies).
 import { forgetAttribution } from './attribution.js';
+import { settleMeta } from './meta-pixel.js';
 
 const COOKIE = 'bl_consent';
 const VERSION = 1;
@@ -99,10 +100,14 @@ function reloadedJustNow() {
 // The theme's Meta pixel and Clarity (inc/consent.php, bl_theme_pixels_markup) also run before any choice; they are told a
 // choice at once, like the Google tag. A category missing from the choice counts as refused. With refusalsOnly (the page
 // is about to reload), a grant is left to the reloaded page, which starts granted: granting here would first release the
-// pixel's held PageView and the reload would then send a second one.
+// pixel's held PageView and the reload would then send a second one. Events the pixel held are kept for the reloaded page
+// (assets/js/meta-pixel.js), which reports them once it starts granted.
 function tellPixels(next, refusalsOnly = false) {
   const granted = (name) => next[name] === true;
-  if (window.blMetaPixel && typeof window.fbq === 'function' && !(refusalsOnly && granted('advertising'))) window.fbq('consent', granted('advertising') ? 'grant' : 'revoke');
+  if (window.blMetaPixel && typeof window.fbq === 'function' && !(refusalsOnly && granted('advertising'))) {
+    window.fbq('consent', granted('advertising') ? 'grant' : 'revoke');
+    settleMeta(granted('advertising'));
+  }
   if (window.blClarity && typeof window.clarity === 'function' && !(refusalsOnly && granted('advertising') && granted('analytics'))) {
     window.clarity('consentv2', { ad_Storage: granted('advertising') ? 'granted' : 'denied', analytics_Storage: granted('analytics') ? 'granted' : 'denied' });
   }

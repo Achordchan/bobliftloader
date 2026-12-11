@@ -1,3 +1,4 @@
+import { trackMeta } from './meta-pixel.js';
 // Getting in touch outside the enquiry form: a click on a WhatsApp link, a click on an email address (mailto:), or copying one
 // of this site's own email addresses (selecting it and copying, or the "copy enquiry" button of the email fallback, whose
 // text goes to that address). The conversation itself then happens in the salesperson's WhatsApp or mailbox, where the site never sees it,
@@ -24,7 +25,7 @@ function report(event, conversion, details) {
   window.dataLayer = window.dataLayer || [];
   window.dataLayer.push({ event, ...details });
   // The theme's Meta pixel (inc/consent.php) counts every way of getting in touch as one standard Contact event.
-  if (window.blMetaPixel && typeof window.fbq === 'function') window.fbq('track', 'Contact', { content_name: event });
+  trackMeta('Contact', { content_name: event });
   if (!window.blGoogleTag || typeof window.gtag !== 'function') return;
   window.gtag('event', event, { ...details, transport_type: 'beacon' });
   if (conversion) window.gtag('event', 'conversion', { send_to: conversion, transport_type: 'beacon' });

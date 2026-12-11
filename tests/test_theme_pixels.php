@@ -50,7 +50,10 @@ $GLOBALS['caps'] = [];
 $check(array_key_exists('meta_pixel', bl_content_defaults('tracking')) && array_key_exists('clarity', bl_content_defaults('tracking')), 'pixel fields missing from defaults');
 
 // Events: an enquiry is a Lead, every contact click a Contact.
-$check(str_contains(file_get_contents(__DIR__ . '/../assets/js/inquiry.js'), "window.fbq('track', 'Lead'"), 'enquiry not reported to the Meta pixel');
-$check(str_contains(file_get_contents(__DIR__ . '/../assets/js/contact-clicks.js'), "window.fbq('track', 'Contact'"), 'contact clicks not reported to the Meta pixel');
+$check(str_contains(file_get_contents(__DIR__ . '/../assets/js/inquiry.js'), "trackMeta('Lead'"), 'enquiry not reported to the Meta pixel');
+$check(str_contains(file_get_contents(__DIR__ . '/../assets/js/contact-clicks.js'), "trackMeta('Contact'"), 'contact clicks not reported to the Meta pixel');
+
+$check(str_contains(file_get_contents(__DIR__ . '/../assets/js/meta-pixel.js'), "window.fbq('track', name, params)"), 'trackMeta does not report to the Meta pixel');
+$check(str_contains(bl_theme_pixels_markup(), 'sessionStorage.getItem("bl_meta_pending")'), 'held Meta events not reported once granted');
 
 echo "ok ($checks checks)\n";
