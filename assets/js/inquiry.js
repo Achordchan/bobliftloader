@@ -61,7 +61,6 @@ function initializeTurnstile(form) {
     flag.value = '1';
     form.append(flag);
   };
-  state.giveUp = giveUp;
   state.draw = () => {
     if (state.id != null || state.unavailable) return Promise.resolve(state.id);
     state.drawing ??= loadTurnstile()
@@ -91,12 +90,11 @@ function initializeTurnstile(form) {
 
 // A check drawn but without an answer yet when Send is pressed (still running, or waiting for a tap on its box, which
 // Cloudflare asks of some in-app browsers and networks) used to go to the server empty, which turned it away with "Please
-// complete the verification", and the visitor gave up (Clarity, 2026-12-11: an Indonesian visitor pressed Send twice and
-// nothing was saved). Wait up to 3 seconds, run the check again, wait up to 6 more; with still no answer give up on it
-// (the form goes as 未经人机验证, which the plugin accepts only a few times a day).
+// complete the verification". Wait up to 3 seconds, run the check again, wait up to 6 more. Resolves true once there is
+// an answer (or no check to wait for); false means the visitor still has to complete the box.
 function awaitAnswer(form, check) {
   const answer = () => String(form.querySelector('input[name="cf-turnstile-response"]')?.value || '');
-  if (!check || check.id == null || check.unavailable || answer()) return Promise.resolve();
+  if (!check || check.id == null || check.unavailable || answer()) return Promise.resolve(true);
   const waitFor = (ms) => new Promise((resolve) => {
     const started = Date.now();
     const poll = setInterval(() => {
@@ -109,7 +107,7 @@ function awaitAnswer(form, check) {
     if (ready) return true;
     try { window.turnstile?.reset(check.id); } catch { return false; }
     return waitFor(6000);
-  }).then((ready) => { if (!ready) check.giveUp(); });
+  });
 }
 
 // Send the form to the inquiry plugin and read its JSON answer; a page the cache kept past its form key gets a fresh key
@@ -164,6 +162,21 @@ function initializeSentInquiry(wrap) {
     status.dataset.state = state;
     status.hidden = !text;
   };
+  // A required field left empty or wrong: the browser's own bubble is all a visitor got, and Clarity cannot see whether it
+  // showed (2026-12-11: an Indonesian visitor filled name and email, pressed Send twice with the required message empty,
+  // and left). The field is also marked red (aria-invalid, home.css) and the status line repeats the browser's own,
+  // localized message for the first such field. Both clear as the visitor fixes it.
+  form.addEventListener('invalid', (event) => {
+    const field = event.target;
+    field.setAttribute('aria-invalid', 'true');
+    if (field === form.querySelector(':invalid')) say(field.validationMessage || t('Please enter a value, not only spaces.'), 'error');
+  }, true);
+  form.addEventListener('input', (event) => {
+    const field = event.target;
+    if (field.getAttribute?.('aria-invalid') !== 'true' || !field.checkValidity()) return;
+    field.removeAttribute('aria-invalid');
+    if (!form.querySelector('[aria-invalid="true"]') && status?.dataset.state === 'error') say('', '');
+  });
   const requiredText = [...form.querySelectorAll('input[required]:not([type="email"]), textarea[required]')];
   requiredText.forEach((input) => input.addEventListener('input', () => input.setCustomValidity('')));
   const ready = () => {
@@ -204,7 +217,12 @@ function initializeSentInquiry(wrap) {
     // A check that never appeared (still loading when the form came into view) is drawn now; then, like one drawn
     // earlier, it gets a few seconds to answer (awaitAnswer). If it cannot load here at all, the form is sent without it.
     if (check && check.id == null && !check.unavailable) await check.draw();
-    await awaitAnswer(form, check);
+    if (!(await awaitAnswer(form, check))) {
+      say(t('Please complete the verification and send again.'), 'error');
+      ready();
+      form.querySelector('[data-turnstile-widget]')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
     let result = { ok: false, data: {} };
     try { result = await post(form); } catch { /* network: the message below */ }
     if (result.ok) {
