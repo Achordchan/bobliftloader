@@ -201,3 +201,4 @@
 .bl-site .bl-inquiry-form .bl-form-status{margin:22px 0 0;padding:14px 16px;border:1px solid #a0afbc;font-size:var(--fs-small);line-height:1.6}
 .bl-site .bl-inquiry-form .bl-form-status[data-state="sent"]{border-color:#2e7d32;background:#f0f7f1}
 .bl-site .bl-inquiry-form .bl-form-status[data-state="error"]{border-color:#b3261e;background:#fdf1f0}
+.bl-site .bl-inquiry-form [aria-invalid="true"]{border-color:#b3261e;box-shadow:0 0 0 1px #b3261e}

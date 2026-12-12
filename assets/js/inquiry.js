@@ -88,6 +88,28 @@ function initializeTurnstile(form) {
   return state;
 }
 
+// A check drawn but without an answer yet when Send is pressed (still running, or waiting for a tap on its box, which
+// Cloudflare asks of some in-app browsers and networks) used to go to the server empty, which turned it away with "Please
+// complete the verification". Wait up to 3 seconds, run the check again, wait up to 6 more. Resolves true once there is
+// an answer (or no check to wait for); false means the visitor still has to complete the box.
+function awaitAnswer(form, check) {
+  const answer = () => String(form.querySelector('input[name="cf-turnstile-response"]')?.value || '');
+  if (!check || check.id == null || check.unavailable || answer()) return Promise.resolve(true);
+  const waitFor = (ms) => new Promise((resolve) => {
+    const started = Date.now();
+    const poll = setInterval(() => {
+      if (!answer() && Date.now() - started < ms) return;
+      clearInterval(poll);
+      resolve(!!answer());
+    }, 250);
+  });
+  return waitFor(3000).then((ready) => {
+    if (ready) return true;
+    try { window.turnstile?.reset(check.id); } catch { return false; }
+    return waitFor(6000);
+  });
+}
+
 // Send the form to the inquiry plugin and read its JSON answer; a page the cache kept past its form key gets a fresh key
 // (wp-inquiry.php, bl_wp_inquiry_fresh_nonce) and the same values, read when Send was pressed, are sent once more.
 async function post(form, body = new FormData(form), retried = false) {
@@ -140,6 +162,24 @@ function initializeSentInquiry(wrap) {
     status.dataset.state = state;
     status.hidden = !text;
   };
+  // A required field left empty or wrong: the browser's own bubble is all a visitor got, and Clarity cannot see whether it
+  // showed (2026-12-11: an Indonesian visitor filled name and email, pressed Send twice with the required message empty,
+  // and left). The field is also marked red (aria-invalid, home.css) and the status line repeats the browser's own,
+  // localized message for the first such field. Both clear as the visitor fixes it.
+  form.addEventListener('invalid', (event) => {
+    const field = event.target;
+    field.setAttribute('aria-invalid', 'true');
+    if (field === form.querySelector(':invalid')) say(field.validationMessage || t('Please enter a value, not only spaces.'), 'error');
+  }, true);
+  form.addEventListener('input', (event) => {
+    const field = event.target;
+    if (field.getAttribute?.('aria-invalid') !== 'true' || !field.checkValidity()) return;
+    field.removeAttribute('aria-invalid');
+    // The message follows the next field still marked, or goes once none is left.
+    const next = form.querySelector('[aria-invalid="true"]');
+    if (next) say(next.validationMessage || t('Please enter a value, not only spaces.'), 'error');
+    else if (status?.dataset.state === 'error') say('', '');
+  });
   const requiredText = [...form.querySelectorAll('input[required]:not([type="email"]), textarea[required]')];
   requiredText.forEach((input) => input.addEventListener('input', () => input.setCustomValidity('')));
   const ready = () => {
@@ -177,18 +217,23 @@ function initializeSentInquiry(wrap) {
     form.setAttribute('aria-busy', 'true');
     if (button) button.disabled = true;
     say('', '');
-    // A check that never appeared (still loading when the form came into view) is drawn now; the visitor completes it
-    // and sends again. If it cannot load here at all, the form is sent without it.
-    if (check && check.id == null && !check.unavailable) {
-      await check.draw();
-      if (!check.unavailable) {
-        say(t('Please complete the verification and send again.'), 'error');
-        ready();
-        return;
-      }
+    // A check that never appeared (still loading when the form came into view) is drawn now; then, like one drawn
+    // earlier, it gets a few seconds to answer (awaitAnswer). If it cannot load here at all, the form is sent without it.
+    // The values are read now, as they were checked above: the fields stay editable while the check is drawn and
+    // answers, and only its answer (and the flag for a check that could not load) is taken from the form afterwards.
+    const body = new FormData(form);
+    if (check && check.id == null && !check.unavailable) await check.draw();
+    if (!(await awaitAnswer(form, check))) {
+      say(t('Please complete the verification and send again.'), 'error');
+      ready();
+      form.querySelector('[data-turnstile-widget]')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
     }
     let result = { ok: false, data: {} };
-    try { result = await post(form); } catch { /* network: the message below */ }
+    const token = form.querySelector('input[name="cf-turnstile-response"]')?.value;
+    if (token) body.set('cf-turnstile-response', token);
+    if (check?.unavailable) body.set('bl_turnstile_unavailable', '1');
+    try { result = await post(form, body); } catch { /* network: the message below */ }
     if (result.ok) {
       // Once it is saved, the visitor goes on to the thank-you page, which reports the enquiry (see reportSentInquiry).
       // A blocked or bot enquiry is answered without an ID, so it is never counted.
