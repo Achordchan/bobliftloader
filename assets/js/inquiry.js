@@ -175,7 +175,10 @@ function initializeSentInquiry(wrap) {
     const field = event.target;
     if (field.getAttribute?.('aria-invalid') !== 'true' || !field.checkValidity()) return;
     field.removeAttribute('aria-invalid');
-    if (!form.querySelector('[aria-invalid="true"]') && status?.dataset.state === 'error') say('', '');
+    // The message follows the next field still marked, or goes once none is left.
+    const next = form.querySelector('[aria-invalid="true"]');
+    if (next) say(next.validationMessage || t('Please enter a value, not only spaces.'), 'error');
+    else if (status?.dataset.state === 'error') say('', '');
   });
   const requiredText = [...form.querySelectorAll('input[required]:not([type="email"]), textarea[required]')];
   requiredText.forEach((input) => input.addEventListener('input', () => input.setCustomValidity('')));
@@ -217,6 +220,9 @@ function initializeSentInquiry(wrap) {
     // A check that never appeared (still loading when the form came into view) is drawn now; then, like one drawn
     // earlier, it gets a few seconds to answer (awaitAnswer). If it cannot load here at all, the form is sent without it.
     if (check && check.id == null && !check.unavailable) await check.draw();
+    // The values are read now, as they were checked above: the fields stay editable while the check answers, and
+    // only its answer (and the flag for a check that could not load) is taken from the form afterwards.
+    const body = new FormData(form);
     if (!(await awaitAnswer(form, check))) {
       say(t('Please complete the verification and send again.'), 'error');
       ready();
@@ -224,7 +230,10 @@ function initializeSentInquiry(wrap) {
       return;
     }
     let result = { ok: false, data: {} };
-    try { result = await post(form); } catch { /* network: the message below */ }
+    const token = form.querySelector('input[name="cf-turnstile-response"]')?.value;
+    if (token) body.set('cf-turnstile-response', token);
+    if (check?.unavailable) body.set('bl_turnstile_unavailable', '1');
+    try { result = await post(form, body); } catch { /* network: the message below */ }
     if (result.ok) {
       // Once it is saved, the visitor goes on to the thank-you page, which reports the enquiry (see reportSentInquiry).
       // A blocked or bot enquiry is answered without an ID, so it is never counted.
