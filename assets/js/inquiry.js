@@ -219,10 +219,10 @@ function initializeSentInquiry(wrap) {
     say('', '');
     // A check that never appeared (still loading when the form came into view) is drawn now; then, like one drawn
     // earlier, it gets a few seconds to answer (awaitAnswer). If it cannot load here at all, the form is sent without it.
-    if (check && check.id == null && !check.unavailable) await check.draw();
-    // The values are read now, as they were checked above: the fields stay editable while the check answers, and
-    // only its answer (and the flag for a check that could not load) is taken from the form afterwards.
+    // The values are read now, as they were checked above: the fields stay editable while the check is drawn and
+    // answers, and only its answer (and the flag for a check that could not load) is taken from the form afterwards.
     const body = new FormData(form);
+    if (check && check.id == null && !check.unavailable) await check.draw();
     if (!(await awaitAnswer(form, check))) {
       say(t('Please complete the verification and send again.'), 'error');
       ready();
