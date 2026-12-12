@@ -61,6 +61,7 @@ function initializeTurnstile(form) {
     flag.value = '1';
     form.append(flag);
   };
+  state.giveUp = giveUp;
   state.draw = () => {
     if (state.id != null || state.unavailable) return Promise.resolve(state.id);
     state.drawing ??= loadTurnstile()
@@ -86,6 +87,29 @@ function initializeTurnstile(form) {
   });
   observer.observe(box);
   return state;
+}
+
+// A check drawn but without an answer yet when Send is pressed (still running, or waiting for a tap on its box, which
+// Cloudflare asks of some in-app browsers and networks) used to go to the server empty, which turned it away with "Please
+// complete the verification", and the visitor gave up (Clarity, 2026-12-11: an Indonesian visitor pressed Send twice and
+// nothing was saved). Wait up to 3 seconds, run the check again, wait up to 6 more; with still no answer give up on it
+// (the form goes as 未经人机验证, which the plugin accepts only a few times a day).
+function awaitAnswer(form, check) {
+  const answer = () => String(form.querySelector('input[name="cf-turnstile-response"]')?.value || '');
+  if (!check || check.id == null || check.unavailable || answer()) return Promise.resolve();
+  const waitFor = (ms) => new Promise((resolve) => {
+    const started = Date.now();
+    const poll = setInterval(() => {
+      if (!answer() && Date.now() - started < ms) return;
+      clearInterval(poll);
+      resolve(!!answer());
+    }, 250);
+  });
+  return waitFor(3000).then((ready) => {
+    if (ready) return true;
+    try { window.turnstile?.reset(check.id); } catch { return false; }
+    return waitFor(6000);
+  }).then((ready) => { if (!ready) check.giveUp(); });
 }
 
 // Send the form to the inquiry plugin and read its JSON answer; a page the cache kept past its form key gets a fresh key
@@ -177,16 +201,10 @@ function initializeSentInquiry(wrap) {
     form.setAttribute('aria-busy', 'true');
     if (button) button.disabled = true;
     say('', '');
-    // A check that never appeared (still loading when the form came into view) is drawn now; the visitor completes it
-    // and sends again. If it cannot load here at all, the form is sent without it.
-    if (check && check.id == null && !check.unavailable) {
-      await check.draw();
-      if (!check.unavailable) {
-        say(t('Please complete the verification and send again.'), 'error');
-        ready();
-        return;
-      }
-    }
+    // A check that never appeared (still loading when the form came into view) is drawn now; then, like one drawn
+    // earlier, it gets a few seconds to answer (awaitAnswer). If it cannot load here at all, the form is sent without it.
+    if (check && check.id == null && !check.unavailable) await check.draw();
+    await awaitAnswer(form, check);
     let result = { ok: false, data: {} };
     try { result = await post(form); } catch { /* network: the message below */ }
     if (result.ok) {
